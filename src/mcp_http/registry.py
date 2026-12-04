@@ -89,14 +89,14 @@ def list_mcp_tools():
         # ------------------------------------------------------------------ #
         _tool(
             "probe_docs_mcp",
-            "Probe Scanova docs MCP",
+            "Check the help docs connection",
             "Check connectivity to the Scanova docs MCP server and list its available tools",
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             {"type": "object", "properties": {}},
         ),
         _tool(
             "query_docs",
-            "Query Scanova API documentation",
+            "Search Scanova's documentation",
             (
                 "Bridge to the live Scanova docs MCP server. "
                 "mode='search' runs a semantic search across all docs. "
@@ -119,7 +119,7 @@ def list_mcp_tools():
         ),
         _tool(
             "get_qr_category_fields",
-            "Get QR category field reference",
+            "Get a QR category's fields",
             (
                 "Return the required/optional `info` JSON field reference for a QR code category "
                 "(or all categories if none is given) — static reference data, no API call. "
@@ -131,7 +131,7 @@ def list_mcp_tools():
         ),
         _tool(
             "validate_qr_info",
-            "Validate QR code info payload",
+            "Check a QR code's content",
             (
                 "Validate a category + info JSON payload before calling create_qr_code or update_qr_code — "
                 "catches malformed JSON, missing required fields, and invalid URLs/emails ahead of time. "
@@ -333,7 +333,7 @@ def list_mcp_tools():
         ),
         _tool(
             "unassign_qr_codes_from_folder",
-            "Unassign QR codes from folder",
+            "Take QR codes out of a folder",
             "Remove multiple QR codes from a folder (moves them to uncategorized)",
             WRITE_TOOL_ANNOTATIONS_JSON,
             UNASSIGN_QR_FROM_FOLDER_SCHEMA,
