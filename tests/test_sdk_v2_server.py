@@ -27,11 +27,24 @@ def _modern_call(name, headers=None, arguments=None):
 _REWORKED = ("annotations", "outputSchema")
 
 
+def _without_wording(node):
+    """A schema without its descriptions: they're re-worded freely (tests/test_tool_descriptions.py
+    keeps every one present), while types, enums and required fields must not change. Only string
+    descriptions go; a property that happens to be named "description" is a dict and stays."""
+    if isinstance(node, dict):
+        return {k: _without_wording(v) for k, v in node.items() if not (k == "description" and isinstance(v, str))}
+    if isinstance(node, list):
+        return [_without_wording(v) for v in node]
+    return node
+
+
 def _without_annotations(tools):
     # The toolset tag (toolsets.py) is new in every descriptor's _meta; the UI part must not change.
+    # Titles and input descriptions are wording, not behaviour.
     out = []
     for t in tools:
-        t = {k: v for k, v in t.items() if k not in _REWORKED}
+        t = {k: v for k, v in t.items() if k not in _REWORKED and k != "title"}
+        t["inputSchema"] = _without_wording(t["inputSchema"])
         meta = {k: v for k, v in t.get("_meta", {}).items() if k != TOOLSET_META_KEY}
         t.pop("_meta", None)
         out.append({**t, **({"_meta": meta} if meta else {})})

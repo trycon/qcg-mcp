@@ -67,7 +67,7 @@ CREATE_QR_PARAMS_SCHEMA = {
         },
         "custom_domain": {
             "type": "integer",
-            "description": "Optional custom domain ID assigned in Scanova",
+            "description": "Optional: a custom domain for the QR code's link, by its id (from list_custom_domains)",
         },
         "expire_on": {
             "type": "string",
@@ -109,10 +109,10 @@ UPDATE_QR_PARAMS_SCHEMA = {
             "type": "string",
             "description": "Timezone for expiration (e.g. Asia/Kolkata)",
         },
-        "high_accuracy_confirmation": {"type": "boolean"},
-        "high_accuracy_geo_fencing": {"type": "boolean"},
-        "high_accuracy_mode": {"type": "boolean"},
-        "high_accuracy_mode_text": {"type": "string"},
+        "high_accuracy_confirmation": {"type": "boolean", "description": "Location QR codes: ask the scanner to confirm their location"},
+        "high_accuracy_geo_fencing": {"type": "boolean", "description": "Switch geo-fencing on (true) or off (false): only scans inside a set area see the content"},
+        "high_accuracy_mode": {"type": "boolean", "description": "Ask people who scan for their exact location (true) or not (false)"},
+        "high_accuracy_mode_text": {"type": "string", "description": "The message shown when asking for their location"},
         "lead_list": {
             "description": "Lead list ID to capture leads; use null to remove association",
             "oneOf": [{"type": "integer"}, {"type": "null"}],
@@ -156,7 +156,7 @@ DOWNLOAD_QR_PARAMS_SCHEMA = {
 
 QRID_SCHEMA = {
     "type": "string",
-    "description": "Scanova QR code ID (e.g. Qc22580d20dd14c44)",
+    "description": "Which QR code: its qrid, e.g. Qc22580d20dd14c44 (from list_qr_codes)",
 }
 
 # ---------------------------------------------------------------------------
@@ -239,7 +239,7 @@ ACCOUNT_STATS_SCHEMA = {
                     "custom_domain_count", "lead_list_count", "shared_user_count",
                 ],
             },
-            "description": "Fields to include (omit for all)",
+            "description": "Which totals to include (omit for all)",
         }
     },
 }
@@ -262,7 +262,7 @@ GET_QR_ANALYTICS_SCHEMA = {
         },
         "from_date": {"type": "string", "description": "Start date (YYYY-MM-DD)"},
         "to_date": {"type": "string", "description": "End date (YYYY-MM-DD)"},
-        "exclude_bot_scan": {"type": "boolean", "default": False, "description": "Exclude bot scans"},
+        "exclude_bot_scan": {"type": "boolean", "default": False, "description": "Leave out scans from bots"},
     },
     "required": ["filter_by", "q", "types", "from_date", "to_date"],
 }
@@ -325,7 +325,7 @@ FOLDER_TYPE_SCHEMA = {
     "enum": ["qr", "page"],
     "description": "'qr' for QR code folders, 'page' for page folders",
 }
-FOLDER_ID_SCHEMA = {"type": "integer", "description": "Numeric folder ID"}
+FOLDER_ID_SCHEMA = {"type": "integer", "description": "Which folder: its numeric id (from list_folders)"}
 
 CREATE_FOLDER_SCHEMA = {
     "type": "object",
@@ -372,7 +372,7 @@ DELETE_FOLDER_SCHEMA = {
 MOVE_QR_TO_FOLDER_SCHEMA = {
     "type": "object",
     "properties": {
-        "folder_id": FOLDER_ID_SCHEMA,
+        "folder_id": {**FOLDER_ID_SCHEMA, "description": "The folder to move them into: its numeric id (from list_folders)"},
         "qr_code_ids": {
             "type": "array",
             "items": {"type": "string"},
@@ -403,7 +403,7 @@ UNASSIGN_QR_FROM_FOLDER_SCHEMA = {
 # Forms
 # ---------------------------------------------------------------------------
 
-FORM_ID_SCHEMA = {"type": "string", "description": "Form ID"}
+FORM_ID_SCHEMA = {"type": "string", "description": "Which form: its form_id, e.g. F1a2b3c (from list_forms)"}
 
 LIST_FORMS_SCHEMA = {
     "type": "object",
@@ -426,7 +426,7 @@ CREATE_FORM_SCHEMA = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "question": {"type": "string", "maxLength": 200},
+                    "question": {"type": "string", "maxLength": 200, "description": "The question as people will read it"},
                     "type": {
                         "type": "string",
                         "enum": [
@@ -438,7 +438,7 @@ CREATE_FORM_SCHEMA = {
                         "description": "The answer type; multipleChoice, checkbox and dropdown need options",
                     },
                     "options": {"type": "array", "items": {"type": "string", "maxLength": 200}, "description": "Choices, for multipleChoice/checkbox/dropdown"},
-                    "required": {"type": "boolean", "default": False},
+                    "required": {"type": "boolean", "default": False, "description": "Must be answered before the form can be sent (default false)"},
                     "description": {"type": "string", "description": "Help text under the question"},
                 },
                 "required": ["question"],
@@ -508,9 +508,9 @@ UPDATE_LEAD_LIST_SCHEMA = {
 LIST_TAGS_SCHEMA = {
     "type": "object",
     "properties": {
-        "name": {"type": "string", "description": "Case-insensitive prefix filter"},
-        "page": {"type": "integer", "description": "Page number"},
-        "page_size": {"type": "integer", "minimum": 1, "maximum": 100, "default": 10},
+        "name": {"type": "string", "description": "Only tags whose name starts with this (not case-sensitive)"},
+        "page": {"type": "integer", "description": "Page number (default 1)"},
+        "page_size": {"type": "integer", "minimum": 1, "maximum": 100, "default": 10, "description": "Tags per page (default 10)"},
     },
 }
 
@@ -524,7 +524,7 @@ GET_CURRENT_PLAN_SCHEMA = {"type": "object", "properties": {}}
 # Users
 # ---------------------------------------------------------------------------
 
-USER_ID_SCHEMA = {"type": "string", "description": "User ID"}
+USER_ID_SCHEMA = {"type": "string", "description": "Which team member: their user id (from list_users)"}
 
 ADD_USER_SCHEMA = {
     "type": "object",
@@ -596,7 +596,7 @@ SET_QR_DESIGN_SCHEMA = {
         "Call get_qr_design_options first to see all available patterns, eye shapes, and frame IDs."
     ),
     "properties": {
-        "qrid": {"type": "string", "description": "Scanova QR code ID to apply the design to"},
+        "qrid": {"type": "string", "description": "Which QR code to restyle: its qrid (from list_qr_codes)"},
         "pattern": {
             "type": "string",
             "description": (
@@ -785,7 +785,7 @@ GET_QR_CATEGORIES_SCHEMA = {
             "type": "string",
             "enum": ["all", "recommended", "use_case", "content_type", "favourite"],
             "default": "all",
-            "description": "Category view filter",
+            "description": "Which categories to show: all (default), recommended, by use case, by content type, or favourites",
         }
     },
 }
@@ -809,7 +809,7 @@ DOWNLOAD_QR_PRINTABLE_SCHEMA = {
 ATTACH_FORM_TO_QR_SCHEMA = {
     "type": "object",
     "properties": {
-        "qrid": {"type": "string", "description": "Scanova QR code ID"},
+        "qrid": {"type": "string", "description": "Which QR code: its qrid, e.g. Qc22580d20dd14c44 (from list_qr_codes)"},
         "form_id": {"type": ["integer", "string"], "description": "The form to attach: its numeric id, or its form_id (e.g. F1a2b3c)"},
     },
     "required": ["qrid", "form_id"],
@@ -818,8 +818,8 @@ ATTACH_FORM_TO_QR_SCHEMA = {
 ATTACH_LEAD_LIST_TO_QR_SCHEMA = {
     "type": "object",
     "properties": {
-        "qrid": {"type": "string", "description": "Scanova QR code ID"},
-        "lead_list_id": {"type": "integer", "description": "ID of the lead list to attach"},
+        "qrid": {"type": "string", "description": "Which QR code: its qrid, e.g. Qc22580d20dd14c44 (from list_qr_codes)"},
+        "lead_list_id": {"type": "integer", "description": "The lead list to attach: its numeric id (from list_lead_lists)"},
     },
     "required": ["qrid", "lead_list_id"],
 }
@@ -850,7 +850,7 @@ LIST_QR_CODES_INPUT_SCHEMA = {
         },
         "search": {
             "type": "string",
-            "description": "Optional search filter by name",
+            "description": "Only QR codes whose name matches this search",
         },
         "is_page": {
             "type": "boolean",

@@ -290,8 +290,12 @@ the protocol. The server is **dual-era**:
 
 **Authentication.** Send your Scanova API key (or an OAuth access token from Scanova's
 authorization server) in `Authorization` — `Bearer <key>` or the bare key — or in `X-API-Key`.
-Listing tools and UI resources needs no key; calling a tool without one returns
-`401` with a `WWW-Authenticate` challenge pointing at the protected-resource metadata.
+Tool definitions are public, like API docs: `initialize`, `tools/list`, `ping`, `server/discover`
+and the UI resources need no key, return the same generic catalogue to everyone and never reach the
+Scanova API. They're limited per client IP (`ANON_RATE_LIMIT_PER_MINUTE`, default 60; the client IP
+is taken from the `X-Forwarded-For` entries added by `TRUSTED_PROXY_HOPS` proxies, default 2).
+Calling a tool, or any other method, without a key returns `401` with a `WWW-Authenticate`
+challenge pointing at the protected-resource metadata.
 
 Tool failures (for example a Scanova API error) come back as tool results with `isError: true`,
 so the assistant can read and explain them.
