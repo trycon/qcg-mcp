@@ -223,7 +223,13 @@ AI_PAGE_TOOLS: list[MoreTool] = [
             "generator": {
                 "type": "object",
                 "description": "What made it, for Scanova's usage records: provider, model_id, input_tokens, output_tokens, total_cost (USD)",
-                "properties": {"provider": {"type": "string"}, "model_id": {"type": "string"}, "input_tokens": {"type": "integer"}, "output_tokens": {"type": "integer"}, "total_cost": {"type": "number"}},
+                "properties": {
+                    "provider": {"type": "string", "description": "Who ran the model, e.g. anthropic"},
+                    "model_id": {"type": "string", "description": "The model that wrote the page"},
+                    "input_tokens": {"type": "integer", "description": "Tokens sent to the model"},
+                    "output_tokens": {"type": "integer", "description": "Tokens the model wrote"},
+                    "total_cost": {"type": "number", "description": "What generating it cost, in USD"},
+                },
             },
         }, ("html", "prompt")),
         _object({"qrid": {"type": "string"}, "name": {"type": "string"}, "studio_url": {"type": "string"}, "preview_url": {"type": "string"}, "version_number": {"type": ["integer", "null"]}}),

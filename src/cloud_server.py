@@ -39,6 +39,7 @@ from config import (
     OPENAI_APPS_CHALLENGE,
     RATE_LIMIT_BURST,
     RATE_LIMIT_PER_MINUTE,
+    TRUSTED_PROXY_HOPS,
 )
 from mcp_http.rate_limit import RateLimiter, credential_key
 from mcp_http.sdk_server import SERVER_VERSION, api_key_from_headers, build_server
@@ -48,6 +49,10 @@ log = logging.getLogger("mcp")
 MCP_PATH = "/mcp"
 
 # Methods that never touch a customer's Scanova data: no credential required.
+# Their answers are the same for every caller (server info, the generic tool
+# catalogue, static UI assets), so nothing account-specific can leak; they are
+# limited per client IP (ANON_RATE_LIMIT_PER_MINUTE). Every other method,
+# tools/call included, needs a credential (tests/test_public_definitions.py).
 PUBLIC_METHODS = frozenset({
     "initialize",
     "server/discover",
@@ -131,10 +136,14 @@ def _needs_credential(methods: list[str]) -> bool:
 
 
 def _client_ip(scope: Scope) -> str:
-    # Behind the load balancer the caller is the first X-Forwarded-For hop.
+    # Each trusted proxy appends the address it saw, so the client is the entry
+    # TRUSTED_PROXY_HOPS from the right; anything further left came from the
+    # caller and could be made up. (Fewer entries: the proxies were bypassed,
+    # and the leftmost is the first one a proxy added.)
     forwarded = Request(scope).headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
+    hops = [h.strip() for h in (forwarded or "").split(",") if h.strip()]
+    if hops and TRUSTED_PROXY_HOPS > 0:
+        return hops[-min(TRUSTED_PROXY_HOPS, len(hops))]
     client = scope.get("client")
     return client[0] if client else "unknown"
 

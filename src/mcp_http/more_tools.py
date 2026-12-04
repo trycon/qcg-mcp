@@ -400,7 +400,7 @@ MORE_TOOLS: list[MoreTool] = [
         "list_trashed_qr_codes", "List deleted QR codes",
         "List QR codes in the trash (deleted but restorable), with when each was deleted and its scan count. Search by name; paged.",
         "QR codes", "qr/trash/",
-        _input({"search": {"type": "string", "description": "Search by name"}, "ordering": {"type": "string", "enum": ["-created", "created", "name", "-name"]}, **_PAGE}),
+        _input({"search": {"type": "string", "description": "Search by name"}, "ordering": {"type": "string", "enum": ["-created", "created", "name", "-name"], "description": "Sort order: newest first (-created), oldest first (created), or by name (name, -name)"}, **_PAGE}),
         _list_of({"qrid": {"type": "string"}, "name": {"type": "string"}, "deleted": {"type": "string"}, "scan_count": {"type": "integer"}}),
         _get("qr/trash/", lambda a: {"search": a.get("search"), "ordering": a.get("ordering"), "page": a.get("page")}),
     ),
@@ -525,7 +525,7 @@ MORE_TOOLS: list[MoreTool] = [
         "list_payments", "List payments",
         "The account's payment history: amount, date and status of each payment.",
         "Account & billing", "payment/",
-        _input({"ordering": {"type": "string", "enum": ["-sale_date", "sale_date", "-amount", "amount"]}, **_PAGE}),
+        _input({"ordering": {"type": "string", "enum": ["-sale_date", "sale_date", "-amount", "amount"], "description": "Sort order: newest first (-sale_date), oldest first (sale_date), or by amount (-amount largest first)"}, **_PAGE}),
         _list_of(), _get("payment/", lambda a: {"ordering": a.get("ordering"), "page": a.get("page")}),
     ),
     MoreTool(
@@ -554,8 +554,8 @@ MORE_TOOLS: list[MoreTool] = [
         _input({
             "event_types": {"type": "array", "items": {"type": "string"}, "description": "Only these event types"},
             "actor_user": {"type": "integer", "description": "Only this team member's actions (user id)"},
-            "occurred_from": _date("From"),
-            "occurred_till": _date("Until"),
+            "occurred_from": _date("Only activity on or after this date"),
+            "occurred_till": _date("Only activity on or before this date"),
             "search": {"type": "string", "description": "Search by what was changed"},
             **_PAGE,
         }),
@@ -569,7 +569,7 @@ MORE_TOOLS: list[MoreTool] = [
     MoreTool(
         "get_activity_summary", "Get the activity summary",
         "Counts of the account's activity over a period, for a quick picture of who did what.",
-        "Team", "user-logs/activity-summary/", _input({"from": _date("From"), "to": _date("To")}), _object(),
+        "Team", "user-logs/activity-summary/", _input({"from": _date("Start of the period"), "to": _date("End of the period")}), _object(),
         _get("user-logs/activity-summary/", lambda a: {"from": a.get("from"), "to": a.get("to")}),
     ),
     # ── Workspace resources ──
@@ -597,7 +597,7 @@ MORE_TOOLS: list[MoreTool] = [
         "List files in the account's media library (images, PDFs, videos…), e.g. to pick a logo or a document for a QR code. Filter by type or whether it's in use.",
         "Media", "media/",
         _input({
-            "file_type": {"type": "string", "description": "e.g. image, pdf, video, audio"},
+            "file_type": {"type": "string", "description": "Only files of this kind, e.g. image, pdf, video, audio"},
             "in_use": {"type": "boolean", "description": "Only files used (or not used) by a QR code"},
             "search": {"type": "string", "description": "Search by file name"},
             **_PAGE,
@@ -612,7 +612,7 @@ MORE_TOOLS: list[MoreTool] = [
     MoreTool(
         "list_webhooks", "List webhooks",
         "List the account's webhooks: where each sends events, for which forms or QR codes, and whether it's on.",
-        "Integrations", "webhook/", _input({"search": {"type": "string"}, **_PAGE}), _list_of(),
+        "Integrations", "webhook/", _input({"search": {"type": "string", "description": "Search webhooks by name or URL"}, **_PAGE}), _list_of(),
         _get("webhook/", lambda a: {"search": a.get("search"), "page": a.get("page")}),
     ),
     MoreTool(
@@ -634,8 +634,8 @@ MORE_TOOLS: list[MoreTool] = [
         "Landing pages", "page-template/",
         _input({
             "mine": {"type": "boolean", "description": "Only the account's own saved templates"},
-            "category": {"type": "string", "description": "Template category"},
-            "search": {"type": "string"},
+            "category": {"type": "string", "description": "Only templates in this category"},
+            "search": {"type": "string", "description": "Search templates by name"},
             **_PAGE,
         }),
         _list_of(), _templates_slim(_get("page-template/", lambda a: {"mine": "true" if a.get("mine") else None, "category": a.get("category"), "search": a.get("search"), "page": a.get("page")})),
