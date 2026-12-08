@@ -111,6 +111,48 @@ UPDATE_QR_PARAMS_SCHEMA = {
         },
         "high_accuracy_confirmation": {"type": "boolean"},
         "high_accuracy_geo_fencing": {"type": "boolean"},
+        # QCG-18611: Geo-fencing by Countries. Send with high_accuracy_geo_fencing: true.
+        "high_accuracy_geo_fencing_config": {
+            "type": "object",
+            "description": (
+                "Geo-fencing settings. Send the whole object with high_accuracy_geo_fencing: true. "
+                'Country fence: {"method":"country","countries":["US","IN"],"fallback":"message",'
+                '"displayText":"Not available in your country"}. Radius fence: {"method":"radius",'
+                '"mapLocation":{"latitude":40.71,"longitude":-74.0},"range":500,"unit":"ft","fallback":"redirect",'
+                '"redirectUrl":"https://example.com"}. With no method it is a radius fence. A country fence '
+                "uses the scanner's GPS location, or their IP address if they don't share it."
+            ),
+            "properties": {
+                "method": {
+                    "type": "string",
+                    "enum": ["radius", "country"],
+                    "description": "radius: an area around a point. country: a list of countries",
+                },
+                "countries": {
+                    "type": "array",
+                    "items": {"type": "string", "pattern": "^[A-Za-z]{2}$"},
+                    "description": "Countries allowed to see the content, as ISO 3166-1 alpha-2 codes (method country; at least one)",
+                },
+                "mapLocation": {
+                    "type": "object",
+                    "description": "Centre of a radius fence",
+                    "properties": {
+                        "latitude": {"type": "number", "description": "Latitude of the centre"},
+                        "longitude": {"type": "number", "description": "Longitude of the centre"},
+                        "placeName": {"type": "string", "description": "Label for the place"},
+                    },
+                },
+                "range": {"type": "number", "description": "Radius of a radius fence, in unit"},
+                "unit": {"type": "string", "enum": ["ft", "m", "km", "mi"], "description": "Unit of range"},
+                "fallback": {
+                    "type": "string",
+                    "enum": ["message", "redirect"],
+                    "description": "What people outside the fence get: a message (displayText) or a redirect (redirectUrl)",
+                },
+                "displayText": {"type": "string", "description": "Message (plain text or HTML) for fallback message"},
+                "redirectUrl": {"type": "string", "description": "URL for fallback redirect"},
+            },
+        },
         "high_accuracy_mode": {"type": "boolean"},
         "high_accuracy_mode_text": {"type": "string"},
         "lead_list": {
