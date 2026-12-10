@@ -5,11 +5,13 @@ from datetime import date, timedelta
 
 import docs_client
 from api_response import REQUIRED, field_error, missing_fields
+from config import APP_BASE_URL
 from design import DESIGN_OPTIONS, apply_design, build_pattern_info, extract_design_args
 from design_checks import check_design, data_uri, render, summary, verify_scans
 from domains import list_custom_domains
 from mcp_http.more_tools import ANALYTICS_DEFAULT_DAYS, MORE_TOOLS
-from analytics import get_account_scan_breakdown, get_account_stats, get_qr_analytics
+from mcp_http.schemas import UPDATE_QR_PARAMS_SCHEMA
+from analytics import draft_count, get_account_scan_breakdown, get_account_stats, get_qr_analytics
 from billing import get_current_plan
 from folders import (
     create_folder,
@@ -233,7 +235,7 @@ def _create_qr_code_handler(arguments: dict, api_key: str) -> dict:
         return {
             "error": (
                 "This QR code category needs to be created via the Scanova application — "
-                "visit https://app.scanova.io to create it there."
+                f"visit {APP_BASE_URL} to create it there."
             ),
             "attempted_params": params,
         }
@@ -275,6 +277,27 @@ def _list_qr_params(arguments: dict) -> dict | None:
     if arguments.get("is_page") is not None:
         qr_params["is_page"] = arguments["is_page"]
     return qr_params or None
+
+
+def _list_qr_codes_handler(arguments: dict, api_key: str):
+    """A page of the list; its `count` includes drafts, as the app's QR Codes list does, and `drafts` says how many
+    of the matching codes are drafts (analytics.QR_COUNT_RULE)."""
+    params = _list_qr_params(arguments)
+    out = list_qr_codes(params, api_key=api_key)
+    if isinstance(out, dict) and isinstance(out.get("count"), int):
+        filters = {k: v for k, v in (params or {}).items() if k not in ("page", "page_size")}
+        drafts = draft_count(api_key, filters)
+        if drafts is not None:
+            out = {**out, "drafts": drafts, "published": out["count"] - drafts}
+    return out
+
+
+def _update_qr_fields(arguments: dict) -> dict:
+    """The fields update_qr_code changes: `params`, plus any of them given next to qrid instead (a confirm card
+    sends {"qrid", "name"}). A field inside `params` wins."""
+    top = {k: v for k, v in arguments.items() if k in UPDATE_QR_PARAMS_SCHEMA["properties"]}
+    params = arguments.get("params")
+    return {**top, **(params if isinstance(params, dict) else {})}
 
 
 def _list_tags_params(arguments: dict) -> dict:
@@ -337,9 +360,9 @@ _DISPATCH = {
     # ------------------------------------------------------------------ #
     # QR Code Lifecycle & Retrieval
     # ------------------------------------------------------------------ #
-    "list_qr_codes": lambda a, k: list_qr_codes(_list_qr_params(a), api_key=k),
+    "list_qr_codes": lambda a, k: _list_qr_codes_handler(a, k),
     "retrieve_qr_code": lambda a, k: retrieve_qr_code(a.get("qrid"), api_key=k),
-    "update_qr_code": lambda a, k: update_qr_code(a.get("qrid"), a.get("params"), api_key=k),
+    "update_qr_code": lambda a, k: update_qr_code(a.get("qrid"), _update_qr_fields(a), api_key=k),
     "activate_qr_code": lambda a, k: activate_qr_code(a.get("qrid"), api_key=k),
     "deactivate_qr_code": lambda a, k: deactivate_qr_code(a.get("qrid"), api_key=k),
     "delete_qr_code": lambda a, k: delete_qr_code(a.get("qrid"), api_key=k),

@@ -260,7 +260,9 @@ LIST_QR_CODES_OUTPUT = {
         "data": {
             "type": "object",
             "properties": {
-                "count": {"type": "integer"},
+                "count": {"type": "integer", "description": "Matching codes, drafts included"},
+                "drafts": {"type": "integer", "description": "How many of count are drafts"},
+                "published": {"type": "integer", "description": "count minus drafts"},
                 "results": {"type": "array", "items": _QR_OBJECT},
             },
             "description": "Page of QR code objects with the total count",
@@ -345,6 +347,17 @@ ATTACH_DETACH_OUTPUT = {
 
 # ── Analytics ─────────────────────────────────────────────────────────────── #
 
+# analytics.QR_COUNT_RULE: the app's QR Codes list count, and how many of those are drafts.
+QR_CODE_COUNTS = {
+    "type": "object",
+    "description": "How many QR codes the account has, as the app's QR Codes list counts them (drafts included)",
+    "properties": {
+        "qr_codes": {"type": "integer"},
+        "drafts": {"type": "integer"},
+        "published": {"type": "integer"},
+    },
+}
+
 GET_ACCOUNT_STATS_OUTPUT = {
     "type": "object",
     "description": "Account-level usage counters",
@@ -353,6 +366,7 @@ GET_ACCOUNT_STATS_OUTPUT = {
         "total_scans": {"type": "integer"},
         "total_users": {"type": "integer"},
         "active_qr_codes": {"type": "integer"},
+        "qr_code_counts": QR_CODE_COUNTS,
         **_ERROR,
     },
 }
