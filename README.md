@@ -297,6 +297,12 @@ is taken from the `X-Forwarded-For` entries added by `TRUSTED_PROXY_HOPS` proxie
 Calling a tool, or any other method, without a key returns `401` with a `WWW-Authenticate`
 challenge pointing at the protected-resource metadata.
 
+**Language.** Send the customer's language as a standard `Accept-Language` header on the MCP HTTP
+request (for example `Accept-Language: de` or `fr-FR, fr;q=0.9`); every Scanova API call made for
+that tool call forwards it, so the API's validation messages come back in that language. Values are
+checked (language tags with optional `;q=`, at most 200 characters and 10 tags; anything else is
+dropped). Without the header no `Accept-Language` is sent and the API answers in its default (English).
+
 Tool failures (for example a Scanova API error) come back as tool results with `isError: true`,
 so the assistant can read and explain them.
 
