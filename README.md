@@ -193,7 +193,7 @@ Add the following configuration to your IDE's MCP settings:
 |---|---|---|
 | `list_users` | Read-only | List all users in the account |
 | `get_user` | Read-only | Get details of a specific user |
-| `add_user` | Write | Invite a new user to the account by email |
+| `add_user` | Write | Invite a new user to the account by email, with their name and a role (`access_level`, a role id from `list_user_roles`) |
 | `remove_user` | Destructive | Remove a user from the account |
 | `list_user_roles` | Read-only | List all available user roles that can be assigned |
 | `create_custom_role` | Write | Create a custom role/access-level (requires a dedicated plan quota — a 403 means the plan doesn't include it) |

@@ -28,6 +28,7 @@ from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT7
 
 import page_blocks
+from api_response import INVALID_ID, field_error
 from mcp_http.more_tools import _SEGMENT, MoreTool, _input, _missing, _object
 from scanova_api import NO_KEY, scanova, scanova_upload
 
@@ -52,7 +53,7 @@ def _tool(*required: str, ids: tuple = ()):
                 return err
             for field in ids:
                 if a.get(field) not in (None, "") and not _id_ok(a[field]):
-                    return {"error": f"{field} isn't a valid id"}
+                    return field_error(field, INVALID_ID)
             return fn(a, api_key)
         return run
     return wrap
@@ -513,7 +514,7 @@ PAGE_CATEGORIES = ["dynamicText", "event", "wedding", "restaurant", "businessCar
 def create_page(a: dict, api_key: str):
     category = a.get("category") or "dynamicText"
     if category not in PAGE_CATEGORIES:
-        return {"error": f"category must be one of {', '.join(PAGE_CATEGORIES)} (dynamicText is a general page)."}
+        return field_error("category", f"Must be one of {', '.join(PAGE_CATEGORIES)} (dynamicText is a general page).")
     theme_id, theme_config, overrides, page_blocks = None, None, {}, []
     if a.get("template"):
         theme_id, theme_config, overrides, page_blocks, err = _template(a["template"], api_key)
@@ -569,7 +570,7 @@ def create_page(a: dict, api_key: str):
 def edit_page(a: dict, api_key: str):
     changes = a["changes"]
     if not isinstance(changes, list) or len(changes) > MAX_CHANGES:
-        return {"error": f"changes must be a list of at most {MAX_CHANGES} changes."}
+        return field_error("changes", f"Must be a list of at most {MAX_CHANGES} changes.")
     qr, env, err = _get_page(a["qrid"], api_key)
     if err:
         return {"error": err}
@@ -689,7 +690,7 @@ def get_page_block(a: dict, api_key: str):
     wanted = a.get("types") if isinstance(a.get("types"), list) else [a.get("type")] if a.get("type") else []
     wanted = [t for t in dict.fromkeys(str(t) for t in wanted if t)][:MAX_BLOCK_TYPES]
     if not wanted:
-        return {"error": "type (or types) is required"}
+        return field_error("type", "This field is required (or pass types).")
     found = [info for info in map(_block_info, wanted) if info]
     unknown = [t for t in wanted if not blocks().get(t)]
     if not found:
@@ -800,7 +801,7 @@ def upload_media(a: dict, k: str):
     try:
         data = base64.b64decode(str(a["content_base64"]), validate=True)
     except (ValueError, TypeError):
-        return {"error": "content_base64 isn't valid base64"}
+        return field_error("content_base64", "Not valid base64.")
     if not data:
         return {"error": "The file is empty"}
     if len(data) > MAX_UPLOAD_BYTES:

@@ -1,5 +1,7 @@
 """JSON Schema fragments for MCP tool input parameters."""
 
+from mcp_http.more_tools import ANALYTICS_DEFAULT_DAYS, ANALYTICS_LIMITS, ANALYTICS_MAX_QR_CODES, analytics_date
+
 CREATE_QR_PARAMS_SCHEMA = {
     "type": "object",
     "description": "Scanova API create payload (POST /qr/). See https://docs.scanova.io/api-reference/endpoint/qr_manager/create",
@@ -244,11 +246,20 @@ ACCOUNT_STATS_SCHEMA = {
     },
 }
 
+# Left out, from_date and to_date default to the last 30 days (to_date today); they used to be required, and a call
+# without them failed. Given dates go to the API unchanged.
+_DEFAULTED = f" Default: the last {ANALYTICS_DEFAULT_DAYS} days, today included."
+
 GET_QR_ANALYTICS_SCHEMA = {
     "type": "object",
+    "description": ANALYTICS_LIMITS,
     "properties": {
         "filter_by": _FILTER_BY_SCHEMA,
-        "q": _Q_SCHEMA,
+        "q": {
+            **_Q_SCHEMA,
+            "maxItems": ANALYTICS_MAX_QR_CODES,
+            "description": f"{_Q_SCHEMA['description']}; at most {ANALYTICS_MAX_QR_CODES} QR codes in all",
+        },
         "types": {
             "type": "array",
             "items": {
@@ -260,28 +271,30 @@ GET_QR_ANALYTICS_SCHEMA = {
             },
             "description": "Metric breakdowns to retrieve",
         },
-        "from_date": {"type": "string", "description": "Start date (YYYY-MM-DD)"},
-        "to_date": {"type": "string", "description": "End date (YYYY-MM-DD)"},
+        "from_date": analytics_date("Start date; not after to_date." + _DEFAULTED),
+        "to_date": analytics_date("End date." + _DEFAULTED),
         "exclude_bot_scan": {"type": "boolean", "default": False, "description": "Leave out scans from bots"},
     },
-    "required": ["filter_by", "q", "types", "from_date", "to_date"],
+    "required": ["filter_by", "q", "types"],
 }
 
 GET_ACCOUNT_SCAN_BREAKDOWN_SCHEMA = {
     "type": "object",
+    "description": ANALYTICS_LIMITS,
     "properties": {
         k: v for k, v in GET_QR_ANALYTICS_SCHEMA["properties"].items() if k not in ("filter_by", "q")
     },
-    "required": ["types", "from_date", "to_date"],
+    "required": ["types"],
 }
 
 EXPORT_ANALYTICS_SCHEMA = {
     "type": "object",
+    "description": ANALYTICS_LIMITS,
     "properties": {
         "filter_by": _FILTER_BY_SCHEMA,
         "q": _Q_SCHEMA,
-        "from_date": {"type": "string", "description": "Start date (YYYY-MM-DD)"},
-        "to_date": {"type": "string", "description": "End date (YYYY-MM-DD)"},
+        "from_date": analytics_date("Start date; not after to_date"),
+        "to_date": analytics_date("End date"),
         "file_format": {
             "type": "string",
             "enum": ["xls", "xlsx", "pdf"],
@@ -295,11 +308,12 @@ EXPORT_ANALYTICS_SCHEMA = {
 
 EXPORT_RAW_SCANS_SCHEMA = {
     "type": "object",
+    "description": ANALYTICS_LIMITS,
     "properties": {
         "filter_by": _FILTER_BY_SCHEMA,
         "q": _Q_SCHEMA,
-        "from_date": {"type": "string", "description": "Start date (YYYY-MM-DD)"},
-        "to_date": {"type": "string", "description": "End date (YYYY-MM-DD)"},
+        "from_date": analytics_date("Start date; not after to_date"),
+        "to_date": analytics_date("End date"),
         "file_format": {
             "type": "string",
             "enum": ["csv", "xls", "xlsx"],
@@ -530,9 +544,15 @@ ADD_USER_SCHEMA = {
     "type": "object",
     "properties": {
         "email": {"type": "string", "format": "email", "description": "Email address to invite"},
-        "role": {"type": "string", "description": "Role to assign (use list_user_roles to see options)"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 20, "description": "The new user's name (at most 20 characters)"},
+        "access_level": {
+            "type": "integer",
+            "description": "Which role to give them: the role's id (from list_user_roles)",
+        },
     },
-    "required": ["email", "role"],
+    # qcg-backend's MultiUserSerializer requires email, name and access_level (the role's pk); the old
+    # {email, role} body failed every time.
+    "required": ["email", "name", "access_level"],
 }
 
 CREATE_CUSTOM_ROLE_SCHEMA = {

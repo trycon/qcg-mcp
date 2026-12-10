@@ -63,7 +63,9 @@ _NEW_INPUTS = {"set_qr_design": {"accept_risk"}}
 # attach_form_to_qr's form_id also accepts the string form_id now (it only
 # took the numeric id, while every other tool's form_id is the string one).
 # download_qr_code offers the formats the API always accepted (svg, eps), not just png/jpg/pdf.
-_REWRITTEN = {"create_form", "attach_form_to_qr", "download_qr_code"}
+# add_user sends what the API requires (email, name, access_level) instead of {email, role}, which always failed.
+# get_qr_analytics' dates are `format: date`, optional (the last 30 days), and q has the API's 200-code cap.
+_REWRITTEN = {"create_form", "attach_form_to_qr", "download_qr_code", "add_user", "get_qr_analytics"}
 # Re-described only: get_qr_analytics points at top_qr_codes_by_scans for ranking the whole account.
 _REDESCRIBED = {"get_qr_analytics"}
 

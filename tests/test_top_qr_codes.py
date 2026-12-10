@@ -105,9 +105,9 @@ def test_plans_without_per_qr_analytics_get_the_total_and_a_note(api):
 
 
 def test_bad_periods_call_nothing(api):
-    assert "between" in _top_qr_codes_by_scans({"days": 0}, "key")["error"]
-    assert "between" in _top_qr_codes_by_scans({"days": 9999}, "key")["error"]
-    assert "required" in _top_qr_codes_by_scans({"from_date": "2026-10-01"}, "key")["error"]
+    assert "between" in _top_qr_codes_by_scans({"days": 0}, "key")["error"]["days"][0]
+    assert "between" in _top_qr_codes_by_scans({"days": 9999}, "key")["error"]["days"][0]
+    assert _top_qr_codes_by_scans({"from_date": "2026-10-01"}, "key")["error"] == {"to_date": ["This field is required."]}
     assert api.calls == []
 
 
