@@ -4,7 +4,7 @@ import re
 
 import requests
 from config import SCANOVA_BASE_URL
-from api_response import api_result
+from api_response import INVALID_ID, REQUIRED, api_result, field_error
 
 _BASE = SCANOVA_BASE_URL.rstrip("/")
 
@@ -72,7 +72,7 @@ def create_qr_code(params=None, api_key=None):
     # Get URL and name from user if not provided in params
     if params is None or 'info' not in params:
         # For MCP server, we need params to be provided
-        return {"error": "Parameters with 'info' field are required for QR code creation"}
+        return field_error("info", REQUIRED)
     
     # Auto-serialize info if caller passed a dict instead of a JSON string
     if params and isinstance(params.get("info"), (dict, list)):
@@ -149,7 +149,7 @@ def update_qr_code(qrid=None, params=None, api_key=None):
         return {"error": "API key is required. Please configure your Scanova API key in your MCP client."}
     
     if not qrid:
-        return {"error": "QR code ID is required for update operation"}
+        return field_error("qrid", REQUIRED)
     
     if not params:
         return {"error": "Parameters are required for QR code update"}
@@ -188,7 +188,7 @@ def retrieve_qr_code(qrid=None, params=None, api_key=None):
         return {"error": "API key is required. Please configure your Scanova API key in your MCP client."}
     
     if not qrid:
-        return {"error": "QR code ID is required for retrieve operation"}
+        return field_error("qrid", REQUIRED)
 
     headers = {"Authorization": f"{api_key}", "Content-Type": "application/json"}
     try:
@@ -213,7 +213,7 @@ def download_qr_code(qrid=None, params=None, api_key=None):
         return {"error": "API key is required. Please configure your Scanova API key in your MCP client."}
     
     if not qrid:
-        return {"error": "QR code ID is required for download operation"}
+        return field_error("qrid", REQUIRED)
 
     headers = {"Authorization": f"{api_key}"}
     try:
@@ -246,7 +246,7 @@ def activate_qr_code(qrid=None, params=None, api_key=None):
         return {"error": "API key is required. Please configure your Scanova API key in your MCP client."}
     
     if not qrid:
-        return {"error": "QR code ID is required for activate operation"}
+        return field_error("qrid", REQUIRED)
 
     if params is None:
         params = {"is_active": True}
@@ -274,7 +274,7 @@ def deactivate_qr_code(qrid=None, params=None, api_key=None):
         return {"error": "API key is required. Please configure your Scanova API key in your MCP client."}
 
     if not qrid:
-        return {"error": "QR code ID is required for deactivate operation"}
+        return field_error("qrid", REQUIRED)
 
     if params is None:
         params = {"is_active": False}
@@ -292,7 +292,7 @@ def delete_qr_code(qrid=None, api_key=None):
     if not api_key:
         return {"error": "API key is required. Please configure your Scanova API key in your MCP client."}
     if not qrid:
-        return {"error": "QR code ID is required for delete operation"}
+        return field_error("qrid", REQUIRED)
     headers = {"Authorization": f"{api_key}", "Content-Type": "application/json"}
     try:
         resp = requests.delete(f"{_BASE}/qr/{qrid}/", headers=headers)
@@ -324,7 +324,7 @@ def download_qr_printable(qrid=None, size=600, name=None, api_key=None):
     if not api_key:
         return {"error": "API key is required. Please configure your Scanova API key in your MCP client."}
     if not qrid:
-        return {"error": "QR code ID is required for printable download"}
+        return field_error("qrid", REQUIRED)
     headers = {"Authorization": f"{api_key}"}
     params = {"for_print": "true", "file": "pdf", "size": str(size)}
     if name:
@@ -353,9 +353,9 @@ def validate_qr_info(category=None, info=None, api_key=None):
     if not api_key:
         return {"error": "API key is required. Please configure your Scanova API key in your MCP client."}
     if category is None:
-        return {"error": "category is required"}
+        return field_error("category", REQUIRED)
     if info is None:
-        return {"error": "info is required"}
+        return field_error("info", REQUIRED)
 
     info_str = json.dumps(info) if isinstance(info, (dict, list)) else info
     headers = {"Authorization": f"{api_key}"}
@@ -600,10 +600,10 @@ def get_qr_category_fields(category=None):
     try:
         key = int(category)
     except (TypeError, ValueError):
-        return {"error": f"category must be a numeric QR category ID, got: {category!r}"}
+        return field_error("category", f"Must be a numeric QR category ID, got: {category!r}")
     entry = QR_CATEGORY_FIELDS.get(key)
     if entry is None:
-        return {"error": f"Unknown category ID: {key}. Call get_qr_categories or get_qr_category_fields with no arguments to see valid IDs."}
+        return field_error("category", f"Unknown category ID: {key}. Call get_qr_categories or get_qr_category_fields with no arguments to see valid IDs.")
     return {"category": key, **entry}
 
 
@@ -612,15 +612,15 @@ def attach_form_to_qr(qrid=None, form_id=None, api_key=None):
     if not api_key:
         return {"error": "API key is required. Please configure your Scanova API key in your MCP client."}
     if not qrid:
-        return {"error": "QR code ID is required"}
+        return field_error("qrid", REQUIRED)
     if form_id in (None, ""):
-        return {"error": "form_id is required"}
+        return field_error("form_id", REQUIRED)
     headers = {"Authorization": f"{api_key}", "Content-Type": "application/json"}
     try:
         form_pk = form_id
         if not str(form_id).isdigit():
             if not re.match(r"^[A-Za-z0-9_-]{1,64}$", str(form_id)):
-                return {"error": "form_id isn't a valid id"}
+                return field_error("form_id", INVALID_ID)
             # The QR code's `form` field takes the form's numeric id; a
             # form_id (e.g. "F1a2b3") is looked up first.
             found = requests.get(f"{_BASE}/forms/{form_id}/", headers=headers, timeout=20)
@@ -643,7 +643,7 @@ def detach_form_from_qr(qrid=None, api_key=None):
     if not api_key:
         return {"error": "API key is required. Please configure your Scanova API key in your MCP client."}
     if not qrid:
-        return {"error": "QR code ID is required"}
+        return field_error("qrid", REQUIRED)
     headers = {"Authorization": f"{api_key}", "Content-Type": "application/json"}
     try:
         resp = requests.patch(
@@ -659,9 +659,9 @@ def attach_lead_list_to_qr(qrid=None, lead_list_id=None, api_key=None):
     if not api_key:
         return {"error": "API key is required. Please configure your Scanova API key in your MCP client."}
     if not qrid:
-        return {"error": "QR code ID is required"}
+        return field_error("qrid", REQUIRED)
     if lead_list_id is None:
-        return {"error": "lead_list_id is required"}
+        return field_error("lead_list_id", REQUIRED)
     headers = {"Authorization": f"{api_key}", "Content-Type": "application/json"}
     try:
         resp = requests.patch(
@@ -677,7 +677,7 @@ def detach_lead_list_from_qr(qrid=None, api_key=None):
     if not api_key:
         return {"error": "API key is required. Please configure your Scanova API key in your MCP client."}
     if not qrid:
-        return {"error": "QR code ID is required"}
+        return field_error("qrid", REQUIRED)
     headers = {"Authorization": f"{api_key}", "Content-Type": "application/json"}
     try:
         resp = requests.patch(

@@ -6,7 +6,7 @@ from mcp_http.annotations import (
     READ_ONLY_TOOL_ANNOTATIONS_JSON,
     WRITE_TOOL_ANNOTATIONS_JSON,
 )
-from mcp_http.more_tools import MORE_TOOLS
+from mcp_http.more_tools import ANALYTICS_LIMITS, MORE_TOOLS
 from mcp_http.output_schemas import TOOL_OUTPUT_SCHEMAS, tool_output_schema
 from mcp_http.toolsets import TOOLSET_META_KEY, toolset_for
 from mcp_http.ui_response import tool_descriptor_meta
@@ -476,7 +476,8 @@ def list_mcp_tools():
             "Get QR code analytics",
             (
                 "Retrieve the scan metrics of chosen QR codes (by qrid, tag or folder) broken down by device, "
-                "geography, date, etc. To rank the whole account's QR codes by scans, use top_qr_codes_by_scans."
+                "geography, date, etc. To rank the whole account's QR codes by scans, use top_qr_codes_by_scans. "
+                + ANALYTICS_LIMITS
             ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             GET_QR_ANALYTICS_SCHEMA,
@@ -488,7 +489,8 @@ def list_mcp_tools():
                 "Scans across the whole account (every QR code you can see), broken down by device, country, city, "
                 "browser, time of day, date, etc. Use for account-wide questions like \"which countries do my scans "
                 "come from?\" without naming QR codes. For specific QR codes (by qrid, tag or folder) use "
-                "get_qr_analytics; to rank QR codes by scans use top_qr_codes_by_scans."
+                "get_qr_analytics; to rank QR codes by scans use top_qr_codes_by_scans. "
+                + ANALYTICS_LIMITS
             ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             GET_ACCOUNT_SCAN_BREAKDOWN_SCHEMA,
@@ -527,7 +529,10 @@ def list_mcp_tools():
         _tool(
             "add_user",
             "Add user",
-            "Invite a new user to the account by email",
+            (
+                "Invite a new user to the account by email, with their name and a role. Call list_user_roles first "
+                "and pass the chosen role's id as access_level."
+            ),
             WRITE_TOOL_ANNOTATIONS_JSON,
             ADD_USER_SCHEMA,
         ),

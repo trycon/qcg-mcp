@@ -14,6 +14,7 @@ Studio like any other: the version history is there to refine from, and Scanova 
 
 import json
 
+from api_response import INVALID_ID, REQUIRED, field_error
 from mcp_http.more_tools import _SEGMENT, MoreTool, _input, _missing, _object
 from scanova_api import NO_KEY, scanova
 
@@ -88,7 +89,7 @@ def get_ai_page(a: dict, api_key: str):
         return err
     qrid = str(a["qrid"]).strip()
     if not _SEGMENT.match(qrid):
-        return {"error": "qrid isn't a valid id"}
+        return field_error("qrid", INVALID_ID)
     qr = scanova("GET", f"qr/{qrid}/", api_key)
     if _failed(qr):
         return {"error": f"There's no QR code {qrid!r} in this account."}
@@ -138,12 +139,12 @@ def save_ai_page(a: dict, api_key: str):
         return err
     html, prompt = str(a["html"]), str(a["prompt"]).strip()[:MAX_PROMPT_CHARS]
     if not html.strip() or len(html) > MAX_HTML_CHARS:
-        return {"error": f"html must be a whole page, at most {MAX_HTML_CHARS:,} characters."}
+        return field_error("html", f"Must be a whole page, at most {MAX_HTML_CHARS:,} characters.")
     if not prompt:
-        return {"error": "prompt is required"}
+        return field_error("prompt", REQUIRED)
     qrid = str(a.get("qrid") or "").strip() or None
     if qrid and not _SEGMENT.match(qrid):
-        return {"error": "qrid isn't a valid id"}
+        return field_error("qrid", INVALID_ID)
     name = (str(a.get("name") or "").strip() or None)
     if qrid:
         qr = scanova("GET", f"qr/{qrid}/", api_key)

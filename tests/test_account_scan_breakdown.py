@@ -54,7 +54,8 @@ def test_registered_read_only_with_no_qr_inputs():
     tool = next(t for t in list_mcp_tools() if t["name"] == "get_account_scan_breakdown")
     props = tool["inputSchema"]["properties"]
     assert "filter_by" not in props and "q" not in props
-    assert set(tool["inputSchema"]["required"]) == {"types", "from_date", "to_date"}
+    # The dates default to the last 30 days (tests/test_tool_errors.py).
+    assert set(tool["inputSchema"]["required"]) == {"types"}
     assert "get_qr_analytics" in tool["description"]
     assert annotations_for("get_account_scan_breakdown")["readOnlyHint"] is True
 

@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Callable
 
+from api_response import INVALID_ID, field_error, missing_fields
 from scanova_api import scanova
 
 _ERROR = {"error": {"type": "string", "description": "Human-readable error message"}}
@@ -46,16 +47,37 @@ def _object(props: dict | None = None) -> dict:
 
 
 _PAGE = {"page": {"type": "integer", "minimum": 1, "description": "Page number (default 1)"}}
-_DATE = {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$"}
+_DATE = {"type": "string", "format": "date", "pattern": r"^\d{4}-\d{2}-\d{2}$"}
 
 
 def _date(desc: str) -> dict:
     return {**_DATE, "description": f"{desc} (YYYY-MM-DD)"}
 
 
+# qcg-backend's analytics limits (settings ANALYTICS_LIMIT_DURATION / ANALYTICS_LIMIT_QR_CODE_COUNT): past them
+# analytics/qr/ answers 400 "High Volume of data…". Assistants asked for 2000-01-01 → today and failed, so every
+# analytics tool says so up front. Dates the user gives are never changed here: the backend's message comes back.
+ANALYTICS_MAX_DAYS = 730
+ANALYTICS_MAX_QR_CODES = 200
+ANALYTICS_DEFAULT_DAYS = 30
+ANALYTICS_PERIOD_RULES = (
+    f"Dates are YYYY-MM-DD; from_date must not be after to_date and they can be at most {ANALYTICS_MAX_DAYS} days "
+    f"apart. When the user names no period, use the last {ANALYTICS_DEFAULT_DAYS} days."
+)
+ANALYTICS_LIMITS = (
+    f"{ANALYTICS_PERIOD_RULES} At most {ANALYTICS_MAX_QR_CODES} QR codes per call. For a longer period or more "
+    "QR codes, use create_analytics_report."
+)
+
+
+def analytics_date(desc: str) -> dict:
+    """A from/to date of an analytics period, with the backend's limits in its description."""
+    return {**_DATE, "description": f"{desc} (YYYY-MM-DD). At most {ANALYTICS_MAX_DAYS} days from the other end of the period."}
+
+
 def _missing(a: dict, *keys: str):
-    gone = [k for k in keys if a.get(k) in (None, "", [])]
-    return {"error": f"{', '.join(gone)} {'is' if len(gone) == 1 else 'are'} required"} if gone else None
+    # Field-named, as the API's own validation errors are: {"qrid": ["This field is required."]}.
+    return missing_fields(a, *keys)
 
 
 def _templates_slim(run: Callable[[dict, str], object]) -> Callable[[dict, str], object]:
@@ -111,7 +133,7 @@ def _path(template: str, a: dict):
             continue
         value = str(a.get(field, "")).strip()
         if not _SEGMENT.match(value):
-            return None, {"error": f"{field} isn't a valid id"}
+            return None, field_error(field, INVALID_ID)
         values[field] = value
     return template.format(**values), None
 
@@ -225,7 +247,7 @@ def _create_analytics_report(a: dict, k: str):
         return err
     ids = [str(i) for i in a.get("ids") or []]
     if not ids and not a.get("all"):
-        return {"error": "Pass the ids to report on, or all: true for every QR code in the scope."}
+        return field_error("ids", "Pass the ids to report on, or all: true for every QR code in the scope.")
     body = {
         "filter_type": a["scope"],
         "filter_data": _json_list(["all"] if a.get("all") else ids),
@@ -244,7 +266,7 @@ def _create_analytics_report(a: dict, k: str):
 
 
 TOP_DEFAULT_DAYS = 30
-TOP_MAX_DAYS = 730  # qcg-backend's ANALYTICS_LIMIT_DURATION
+TOP_MAX_DAYS = ANALYTICS_MAX_DAYS  # qcg-backend's ANALYTICS_LIMIT_DURATION
 TOP_DEFAULT_LIMIT = 10
 TOP_MAX_LIMIT = 50
 
@@ -265,7 +287,7 @@ def _top_qr_codes_by_scans(a: dict, k: str, today: date | None = None):
     else:
         days = int(TOP_DEFAULT_DAYS if a.get("days") is None else a["days"])
         if not 1 <= days <= TOP_MAX_DAYS:
-            return {"error": f"days must be between 1 and {TOP_MAX_DAYS}"}
+            return field_error("days", f"Must be between 1 and {TOP_MAX_DAYS}.")
         end_day = today or date.today()
         start, end = (end_day - timedelta(days=days - 1)).isoformat(), end_day.isoformat()
     limit = max(1, min(int(a.get("limit") or TOP_DEFAULT_LIMIT), TOP_MAX_LIMIT))
@@ -461,12 +483,13 @@ MORE_TOOLS: list[MoreTool] = [
         "top_qr_codes_by_scans", "Top QR codes by scans", (
             "The account's QR codes with the most scans in a period, most first: each one's qrid, name, scans and "
             "category, plus the period's total. Use it for \"which of my QR codes got the most scans\" — it covers "
-            "every QR code in the account in one call. Default: the last 30 days, top 10."
+            "every QR code in the account in one call. Default: the last 30 days, top 10. "
+            f"{ANALYTICS_PERIOD_RULES} For a longer period, use create_analytics_report."
         ), "Analytics", "analytics/qr/",
         _input({
             "days": {"type": "integer", "minimum": 1, "maximum": TOP_MAX_DAYS, "description": f"The last N days, today included (default {TOP_DEFAULT_DAYS})"},
-            "from_date": _date("Start of the period, instead of days"),
-            "to_date": _date("End of the period, instead of days"),
+            "from_date": analytics_date("Start of the period, instead of days; not after to_date"),
+            "to_date": analytics_date("End of the period, instead of days"),
             "limit": {"type": "integer", "minimum": 1, "maximum": TOP_MAX_LIMIT, "description": f"How many to return (default {TOP_DEFAULT_LIMIT})"},
             "exclude_bot_scan": {"type": "boolean", "description": "Leave out scans from bots"},
         }),
@@ -491,13 +514,16 @@ MORE_TOOLS: list[MoreTool] = [
     MoreTool(
         "create_analytics_report", "Generate an analytics report", (
             "Generate a scan-analytics report for some QR codes, tags or folders over a date range. It's built in the "
-            "background and emailed to the person who asked; list_analytics_reports shows its status and link."
+            "background and emailed to the person who asked; list_analytics_reports shows its status and link. "
+            f"Use it for periods longer than {ANALYTICS_MAX_DAYS} days or more than {ANALYTICS_MAX_QR_CODES} QR codes, "
+            "which get_qr_analytics refuses. Dates are YYYY-MM-DD and start_date must not be after end_date; when the "
+            f"user names no period, use the last {ANALYTICS_DEFAULT_DAYS} days."
         ), "Analytics", "analytics/report/",
         _input({
             "scope": {"type": "string", "enum": ["qrcode", "tag", "folder"], "description": "What `ids` are: QR codes (qrids), tags or folders"},
             "ids": {"type": "array", "items": {"type": ["string", "integer"]}, "maxItems": 500, "description": "The QR codes, tags or folders to report on"},
             "all": {"type": "boolean", "description": "Every QR code, instead of `ids`"},
-            "start_date": _date("Start of the period"),
+            "start_date": _date("Start of the period; not after end_date"),
             "end_date": _date("End of the period"),
             "report_type": {"type": "string", "enum": ["analytics", "scan_data", "both"], "description": "Summary analytics, raw scan data, or both"},
             "analytics_format": {"type": "string", "enum": _REPORT_FORMATS, "description": "File format for the analytics part (default pdf)"},

@@ -1,6 +1,6 @@
 import requests
 from config import SCANOVA_BASE_URL
-from api_response import api_result
+from api_response import REQUIRED, api_result, field_error, missing_fields
 
 _BASE = SCANOVA_BASE_URL.rstrip("/")
 
@@ -29,7 +29,7 @@ def get_user(user_id: str, api_key: str = None) -> dict:
     if not api_key:
         return _auth_error()
     if not user_id:
-        return {"error": "user_id is required"}
+        return field_error("user_id", REQUIRED)
     try:
         resp = requests.get(f"{_BASE}/multi-users/{user_id}/", headers=_headers(api_key))
         return api_result(resp)
@@ -37,19 +37,22 @@ def get_user(user_id: str, api_key: str = None) -> dict:
         return {"error": f"API request failed: {str(e)}"}
 
 
-def add_user(email: str, role: str, api_key: str = None) -> dict:
-    """POST /multi-users/ — invite a new user to the account."""
+def add_user(email: str, name: str, access_level, api_key: str = None) -> dict:
+    """POST /multi-users/ — invite a new user to the account.
+
+    The API needs email, name (at most 20 characters) and access_level: a role's id from list_user_roles.
+    """
     if not api_key:
         return _auth_error()
-    if not email:
-        return {"error": "email is required"}
-    if not role:
-        return {"error": "role is required"}
+    if err := missing_fields({"email": email, "name": name, "access_level": access_level}, "email", "name", "access_level"):
+        return err
+    if len(str(name)) > 20:
+        return field_error("name", "Ensure this field has no more than 20 characters.")
     try:
         resp = requests.post(
             f"{_BASE}/multi-users/",
             headers=_headers(api_key),
-            json={"email": email, "role": role},
+            json={"email": email, "name": name, "access_level": access_level},
         )
         return api_result(resp)
     except requests.RequestException as e:
@@ -61,7 +64,7 @@ def remove_user(user_id: str, api_key: str = None) -> dict:
     if not api_key:
         return _auth_error()
     if not user_id:
-        return {"error": "user_id is required"}
+        return field_error("user_id", REQUIRED)
     try:
         resp = requests.delete(f"{_BASE}/multi-users/{user_id}/", headers=_headers(api_key))
         if resp.status_code == 204:
@@ -87,9 +90,9 @@ def create_custom_role(name: str, permissions: list, api_key: str = None) -> dic
     if not api_key:
         return _auth_error()
     if not name:
-        return {"error": "name is required"}
+        return field_error("name", REQUIRED)
     if not permissions:
-        return {"error": "permissions is required"}
+        return field_error("permissions", REQUIRED)
     try:
         resp = requests.post(
             f"{_BASE}/multi-users/access-levels/",
@@ -106,9 +109,9 @@ def update_user_role(user_id: str, access_level: str, api_key: str = None) -> di
     if not api_key:
         return _auth_error()
     if not user_id:
-        return {"error": "user_id is required"}
+        return field_error("user_id", REQUIRED)
     if not access_level:
-        return {"error": "access_level is required"}
+        return field_error("access_level", REQUIRED)
     try:
         resp = requests.patch(
             f"{_BASE}/multi-users/{user_id}/",
