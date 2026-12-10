@@ -1,5 +1,7 @@
 """JSON Schema fragments for MCP tool input parameters."""
 
+from config import APP_BASE_URL
+
 from mcp_http.more_tools import ANALYTICS_DEFAULT_DAYS, ANALYTICS_LIMITS, ANALYTICS_MAX_QR_CODES, analytics_date
 
 CREATE_QR_PARAMS_SCHEMA = {
@@ -57,7 +59,7 @@ CREATE_QR_PARAMS_SCHEMA = {
                 "Document, Wedding, Social Media, Audio, Coupon, Product, Image, Event, Business "
                 "Card, Feedback, Real Estate, Link Page, GS1) plus Restaurant (25, 44) are BLOCKED "
                 "by this server — calling create_qr_code with one of these category IDs returns a "
-                "message telling the user to create it via https://app.scanova.io instead. Don't "
+                f"message telling the user to create it via {APP_BASE_URL} instead. Don't "
                 "attempt to construct info for these; tell the user to use the Scanova app.\n"
                 "For any other category not listed above, call get_qr_category_fields to look up "
                 "the correct info schema before attempting create_qr_code."
@@ -83,7 +85,7 @@ CREATE_QR_PARAMS_SCHEMA = {
 UPDATE_QR_PARAMS_SCHEMA = {
     "type": "object",
     "description": (
-        "Fields to update (PUT /qr/{qrid}/). Only include fields to change. "
+        "Fields to update (PATCH /qr/{qrid}/, a partial update). Only include fields to change; the rest are kept. "
         "category, qr_type, and custom_domain cannot be updated after creation."
     ),
     "properties": {

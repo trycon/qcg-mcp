@@ -1,5 +1,7 @@
 """MCP tools/list definitions for the HTTP JSON-RPC endpoint."""
 
+from analytics import QR_COUNT_RULE
+
 from mcp_http.annotations import (
     annotations_for,
     DESTRUCTIVE_TOOL_ANNOTATIONS_JSON,
@@ -225,7 +227,8 @@ def list_mcp_tools():
             (
                 "List QR codes and/or Pages in the account. By default returns all items (QR codes + Pages combined). "
                 "Use is_page=false to list only QR Codes, or is_page=true to list only Pages. "
-                "Use the count field from the response for accurate totals — do not infer counts from page size alone."
+                "Use the count field from the response for accurate totals — do not infer counts from page size alone. "
+                + QR_COUNT_RULE
             ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             LIST_QR_CODES_INPUT_SCHEMA,
@@ -240,12 +243,15 @@ def list_mcp_tools():
         _tool(
             "update_qr_code",
             "Update QR code",
-            "Update an existing QR code",
+            (
+                "Update an existing QR code: only the fields given change, everything else stays as it is "
+                "(e.g. to rename, give qrid and params.name)."
+            ),
             WRITE_TOOL_ANNOTATIONS_JSON,
             {
                 "type": "object",
                 "properties": {"qrid": QRID_SCHEMA, "params": UPDATE_QR_PARAMS_SCHEMA},
-                "required": ["qrid", "params"],
+                "required": ["qrid"],
             },
         ),
         _tool(
@@ -467,7 +473,12 @@ def list_mcp_tools():
         _tool(
             "get_account_stats",
             "Get account statistics",
-            "Retrieve account-level usage counters (total QR codes, scans, users, etc.)",
+            (
+                "Retrieve account-level usage counters (total QR codes, scans, users, etc.). For how many QR codes "
+                "the account has, quote qr_code_counts. " + QR_COUNT_RULE + " total_qr_count, static_qr_count and "
+                "dynamic_qr_count are the plan-quota counts: they leave out drafts and GS1 codes, so use them only "
+                "for plan limits."
+            ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             ACCOUNT_STATS_SCHEMA,
         ),

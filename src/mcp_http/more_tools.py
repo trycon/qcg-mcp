@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Callable
 
+from analytics import QR_COUNT_RULE, qr_code_counts
 from api_response import INVALID_ID, field_error, missing_fields
 from scanova_api import scanova
 
@@ -240,6 +241,20 @@ def _update_gs1_recall(a: dict, k: str):
 
 _OVERVIEW = ("all_time", "current_month", "last_months", "scan_dates")
 _REPORT_FORMATS = ["csv", "xlsx", "xls", "pdf"]
+
+
+def _analytics_overview(a: dict, k: str):
+    """analytics/overview/, with its code count by QR_COUNT_RULE. The API's all_time.count_total_qr_codes counts
+    dynamic codes only, so "how many codes" differed from get_account_stats and list_qr_codes (F5); it is kept as
+    count_dynamic_qr_codes, and count_total_qr_codes becomes the QR Codes list's count."""
+    out = scanova("GET", "analytics/overview/", k, params={"type": ",".join(a.get("sections") or _OVERVIEW)})
+    all_time = out.get("all_time") if isinstance(out, dict) and "error" not in out else None
+    if isinstance(all_time, dict):
+        counts = qr_code_counts(k)
+        if counts is not None:
+            all_time = {**all_time, "count_dynamic_qr_codes": all_time.get("count_total_qr_codes"), "count_total_qr_codes": counts["qr_codes"]}
+            out = {**out, "all_time": all_time, "qr_code_counts": counts}
+    return out
 
 
 def _create_analytics_report(a: dict, k: str):
@@ -473,11 +488,16 @@ MORE_TOOLS: list[MoreTool] = [
     # ── Analytics ──
     MoreTool(
         "get_analytics_overview", "Get the scan overview",
-        "The account's scan overview: all-time totals, this month, the last months, and scans by date.",
+        (
+            "The account's scan overview: all-time totals, this month, the last months, and scans by date. "
+            "With all_time, qr_code_counts and all_time.count_total_qr_codes give the number of QR codes. "
+            + QR_COUNT_RULE
+            + " all_time.count_dynamic_qr_codes is the dynamic codes alone."
+        ),
         "Analytics", "analytics/overview/",
         _input({"sections": {"type": "array", "items": {"type": "string", "enum": list(_OVERVIEW)}, "description": "Which sections (default: all)"}}),
-        _object({"all_time": {}, "current_month": {}, "last_months": {}, "scan_dates": {}}),
-        _get("analytics/overview/", lambda a: {"type": ",".join(a.get("sections") or _OVERVIEW)}),
+        _object({"all_time": {}, "current_month": {}, "last_months": {}, "scan_dates": {}, "qr_code_counts": {"type": "object"}}),
+        _analytics_overview,
     ),
     MoreTool(
         "top_qr_codes_by_scans", "Top QR codes by scans", (

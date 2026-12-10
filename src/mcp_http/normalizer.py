@@ -429,7 +429,8 @@ def normalize(raw, tool_name: str) -> dict:
             "status_code": 200,
             "endpoint": endpoint,
             "request_id": None,
-            "data": {"count": raw["count"], "results": expanded},
+            # drafts/published: list_qr_codes' split of count (analytics.QR_COUNT_RULE).
+            "data": {"count": raw["count"], **{k: raw[k] for k in ("drafts", "published") if k in raw}, "results": expanded},
             "pagination": {
                 "count": raw["count"],
                 "next": _extract_page_number(raw.get("next")),

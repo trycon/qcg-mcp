@@ -29,10 +29,12 @@ from referencing.jsonschema import DRAFT7
 
 import page_blocks
 from api_response import INVALID_ID, field_error
+from config import APP_BASE_URL
 from mcp_http.more_tools import _SEGMENT, MoreTool, _input, _missing, _object
 from scanova_api import NO_KEY, scanova, scanova_upload
 
-BUILDER_URL = "https://app.scanova.io/qr/{qrid}/landing"
+# The environment's own app (config.APP_BASE_URL): QA links to the QA builder, not production's.
+BUILDER_URL = APP_BASE_URL + "/qr/{qrid}/landing"
 MAX_CHANGES = 40
 # What the builder shows for an unnamed page.
 DEFAULT_NAME = "Landing Page"

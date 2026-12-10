@@ -109,7 +109,7 @@ Add the following configuration to your IDE's MCP settings:
 | `open_qr_code_creation_form` | Read-only | Show an interactive form for creating a QR code |
 | `list_qr_codes` | Read-only | List QR codes and/or Pages in the account |
 | `retrieve_qr_code` | Read-only | Get details of a specific QR code |
-| `update_qr_code` | Destructive | Update an existing QR code |
+| `update_qr_code` | Destructive | Update an existing QR code: only the fields given change (partial update) |
 | `activate_qr_code` | Write | Activate a QR code |
 | `deactivate_qr_code` | Destructive | Deactivate a QR code |
 | `delete_qr_code` | Destructive | Permanently delete a QR code |
@@ -302,6 +302,15 @@ request (for example `Accept-Language: de` or `fr-FR, fr;q=0.9`); every Scanova 
 that tool call forwards it, so the API's validation messages come back in that language. Values are
 checked (language tags with optional `;q=`, at most 200 characters and 10 tags; anything else is
 dropped). Without the header no `Accept-Language` is sent and the API answers in its default (English).
+
+**App links.** Links to the Scanova web app in tool replies (page builder, AI Studio, "create it in the
+app") use `APP_BASE_URL`. Unset, it follows `API_BASE_URL` (`api.qa.scanova.io` → `https://app.qa.scanova.io`),
+so a QA server never links to production; `deploy/qa/qa.env` sets it explicitly.
+
+**Code counts.** `get_account_stats` (`qr_code_counts`), `list_qr_codes` (`count`) and
+`get_analytics_overview` (`all_time.count_total_qr_codes`) count QR codes the way the app's QR Codes list
+does: every code, drafts included, with `drafts` and `published` beside the total. `total_qr_count` from
+`get_account_stats` stays the plan-quota count (no drafts, no GS1 codes).
 
 Tool failures (for example a Scanova API error) come back as tool results with `isError: true`,
 so the assistant can read and explain them.

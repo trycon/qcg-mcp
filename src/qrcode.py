@@ -3,7 +3,7 @@ import json
 import re
 
 import requests
-from config import SCANOVA_BASE_URL
+from config import APP_BASE_URL, SCANOVA_BASE_URL
 from api_response import INVALID_ID, REQUIRED, api_result, field_error
 
 _BASE = SCANOVA_BASE_URL.rstrip("/")
@@ -152,22 +152,15 @@ def update_qr_code(qrid=None, params=None, api_key=None):
         return field_error("qrid", REQUIRED)
     
     if not params:
-        return {"error": "Parameters are required for QR code update"}
-    
+        return {"error": "Nothing to update: give at least one field to change (e.g. name)."}
+
     headers = {"Authorization": f"{api_key}", "Content-Type": "application/json"}
     try:
-        # The API's update is a full one: name and qr_type are always required. A change to just one thing (where it
-        # points, its design) keeps the code's current name and type instead of failing with "This field is required".
-        missing = [k for k in ("name", "qr_type") if k not in params]
-        if missing:
-            current = requests.get(f"{_BASE}/qr/{qrid}/", headers={"Authorization": f"{api_key}"})
-            if current.status_code == 200:
-                body = current.json()
-                obj = body.get("data", body) if isinstance(body, dict) else {}
-                params = {**{k: obj[k] for k in missing if isinstance(obj, dict) and obj.get(k) is not None}, **params}
-            else:
-                return api_result(current)
-        resp = requests.put(f"{_BASE}/qr/{qrid}/", headers=headers, json=params)
+        # A partial update (PATCH): only the fields being changed are sent, and the code keeps everything else. The
+        # full update (PUT) needed every required field — name and qr_type were filled from the current code, but a
+        # rename still failed after Confirm with "some required information was missing" (F10). qcg-backend's
+        # QRCodeRetrieveUpdateDeleteView takes PATCH (partial=True) and its serializer is PATCH-friendly.
+        resp = requests.patch(f"{_BASE}/qr/{qrid}/", headers=headers, json=params)
         return api_result(resp)
     except requests.RequestException as e:
         return {"error": f"API request failed: {str(e)}"}
@@ -511,7 +504,7 @@ QR_CATEGORY_FIELDS = {
             "create_qr_code. Its real info shape is unconfirmed: two sources in Scanova's own "
             "frontend codebase disagree (CouponDetailsData model vs. the live coupon-details "
             "form component), and a live API error confirmed the previously-documented flat "
-            "'coupon' shape is wrong. Tell the user to create it via https://app.scanova.io instead."
+            f"'coupon' shape is wrong. Tell the user to create it via {APP_BASE_URL} instead."
         ),
     },
     18: {
@@ -562,7 +555,7 @@ QR_CATEGORY_FIELDS = {
         "name": "Business Card", "slug": "businessCard", "documented": False,
         "notes": (
             "Blocked (2026-08-24) — this server does not support creating this category via "
-            "create_qr_code. Tell the user to create it via https://app.scanova.io instead."
+            f"create_qr_code. Tell the user to create it via {APP_BASE_URL} instead."
         ),
     },
     25: {
@@ -571,7 +564,7 @@ QR_CATEGORY_FIELDS = {
             "Blocked (2026-08-24) — this server does not support creating this category via "
             "create_qr_code. Scanova's own docs disagree on its real info shape (a flat object "
             "in one place, a page-builder array of {page_layout, brand_info, footer_info, ...} "
-            "sections in another). Tell the user to create it via https://app.scanova.io instead."
+            f"sections in another). Tell the user to create it via {APP_BASE_URL} instead."
         ),
     },
     44: {

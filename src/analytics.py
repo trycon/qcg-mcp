@@ -2,6 +2,7 @@ import base64
 import requests
 from config import SCANOVA_BASE_URL
 from api_response import api_result
+from scanova_api import scanova
 
 _BASE = SCANOVA_BASE_URL.rstrip("/")
 
@@ -14,8 +15,37 @@ def _auth_error():
     return {"error": "API key is required. Please configure your Scanova API key in your MCP client."}
 
 
+# One rule for "how many QR codes" in every tool that counts them (get_account_stats, list_qr_codes,
+# get_analytics_overview), so the same question gets the same number (F5: 16 vs 17 vs 22). It is the app's: the QR
+# Codes list (and its "All QR Codes" badge) counts every code, drafts included. A draft is a page-builder code that
+# was never published (qcg-backend QRCode.is_currently_draft; the list's status=draft filter). auth/stats'
+# total_qr_count is the plan-quota count instead: it leaves out drafts and GS1 codes, which have their own allowances.
+QR_COUNT_RULE = (
+    "Code counts follow the app's QR Codes list: every code, drafts included (a draft is a page-builder code that was "
+    "never published). `drafts` is how many of them are drafts and `published` how many are not. get_account_stats, "
+    "list_qr_codes and get_analytics_overview all count this way; quote these numbers for \"how many QR codes\"."
+)
+
+
+def draft_count(api_key: str, filters: dict = None):
+    """How many of the codes the QR Codes list shows (with `filters`, e.g. search) are drafts; None if unknown."""
+    out = scanova("GET", "qr/", api_key, params={**(filters or {}), "status": "draft", "page_size": 1})
+    count = out.get("count") if isinstance(out, dict) else None
+    return count if isinstance(count, int) else None
+
+
+def qr_code_counts(api_key: str) -> dict | None:
+    """{qr_codes, drafts, published} by QR_COUNT_RULE: the list's own count and its drafts; None if either is unknown."""
+    listed = scanova("GET", "qr/", api_key, params={"page_size": 1})
+    total = listed.get("count") if isinstance(listed, dict) else None
+    drafts = draft_count(api_key)
+    if not isinstance(total, int) or drafts is None:
+        return None
+    return {"qr_codes": total, "drafts": drafts, "published": total - drafts}
+
+
 def get_account_stats(fields: list = None, api_key: str = None) -> dict:
-    """GET /auth/stats/ — account-level usage counters."""
+    """GET /auth/stats/ — account-level usage counters, plus the code counts by QR_COUNT_RULE (qr_code_counts)."""
     if not api_key:
         return _auth_error()
     params = {}
@@ -23,9 +53,14 @@ def get_account_stats(fields: list = None, api_key: str = None) -> dict:
         params["fields"] = ",".join(fields)
     try:
         resp = requests.get(f"{_BASE}/auth/stats/", headers=_headers(api_key), params=params)
-        return api_result(resp)
+        out = api_result(resp)
     except requests.RequestException as e:
         return {"error": f"API request failed: {str(e)}"}
+    if isinstance(out, dict) and "error" not in out:
+        counts = qr_code_counts(api_key)
+        if counts is not None:
+            out = {**out, "qr_code_counts": counts}
+    return out
 
 
 def get_qr_analytics(filter_by: str, q: list, types: list, from_date: str, to_date: str,

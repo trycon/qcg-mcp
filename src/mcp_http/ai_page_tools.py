@@ -15,10 +15,12 @@ Studio like any other: the version history is there to refine from, and Scanova 
 import json
 
 from api_response import INVALID_ID, REQUIRED, field_error
+from config import APP_BASE_URL
 from mcp_http.more_tools import _SEGMENT, MoreTool, _input, _missing, _object
 from scanova_api import NO_KEY, scanova
 
-STUDIO_URL = "https://app.scanova.io/qr/{qrid}/ai"
+# The environment's own app (config.APP_BASE_URL), like the page builder's link.
+STUDIO_URL = APP_BASE_URL + "/qr/{qrid}/ai"
 AI_CATEGORY = "ai"
 QUOTA = "AI_QR_TOKENS"
 MAX_HTML_CHARS = 1_000_000
