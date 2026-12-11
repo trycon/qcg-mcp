@@ -14,8 +14,9 @@ TIMEOUT_S = 20
 NO_KEY = {"error": "API key is required. Please configure your Scanova API key in your MCP client."}
 
 
-def scanova(method: str, path: str, api_key: str, params: dict = None, body=None):
-    """`method` `path` (relative, e.g. "qr/trash/") as the caller; the result as api_result gives it."""
+def scanova(method: str, path: str, api_key: str, params: dict = None, body=None, headers: dict | None = None):
+    """`method` `path` (relative, e.g. "qr/trash/") as the caller; the result as api_result gives it.
+    `headers` adds headers to this one call."""
     if not api_key:
         return NO_KEY
     query = {k: v for k, v in (params or {}).items() if v is not None and v != ""}
@@ -23,7 +24,7 @@ def scanova(method: str, path: str, api_key: str, params: dict = None, body=None
         resp = requests.request(
             method,
             f"{_BASE}/{path.lstrip('/')}",
-            headers={"Authorization": api_key, "Content-Type": "application/json"},
+            headers={**(headers or {}), "Authorization": api_key, "Content-Type": "application/json"},
             params=query or None,
             json=body,
             timeout=TIMEOUT_S,

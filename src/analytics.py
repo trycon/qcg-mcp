@@ -84,7 +84,7 @@ def get_qr_analytics(filter_by: str, q: list, types: list, from_date: str, to_da
 
 def get_account_scan_breakdown(types: list, from_date: str, to_date: str,
                                exclude_bot_scan: bool = False, api_key: str = None) -> dict:
-    """POST /analytics/qr/?all=true — scan metrics across every QR code the caller can see.
+    """POST /analytics/qr/?all=true&overview=true — scan metrics across every QR code the caller can see.
 
     The backend (analytics/views.py) reads `all` from the query string and, with the q=['all'] sentinel,
     skips the per-qrid filter (services._build_qrid_filter_query include_all).
@@ -97,6 +97,9 @@ def get_account_scan_breakdown(types: list, from_date: str, to_date: str,
         "to": to_date,
         "exclude_bot_scan": exclude_bot_scan,
         "all": "true",
+        # No 200-code cap (analytics/views.py), as top_qr_codes_by_scans asks: without it a big account's
+        # breakdown stopped at 200 codes.
+        "overview": "true",
     }
     body = {"filter_by": "qrid", "q": ["all"]}
     try:

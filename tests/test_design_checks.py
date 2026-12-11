@@ -127,8 +127,8 @@ def test_previews_and_design_options_are_successes_not_validation_errors():
     options = {"data_patterns": ["square", "circle"], "eye_shapes": ["E0", "E1"], "tips": ["Keep contrast high"]}
     assert normalize(options, "get_qr_design_options")["ok"] is True
 
-    # A Scanova API endpoint answering with DRF field errors is still a validation error.
-    drf = normalize({"name": ["This field is required."]}, "create_qr_code")
+    # A Scanova API endpoint answering a 4xx with DRF field errors is still a validation error.
+    drf = normalize({"name": ["This field is required."], "status_code": 400}, "create_qr_code")
     assert drf["ok"] is False and drf["status_code"] == 422
 
 

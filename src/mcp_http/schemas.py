@@ -55,19 +55,22 @@ CREATE_QR_PARAMS_SCHEMA = {
                 '{"type":"appStore","data":[{"type":"playStore","url":"https://play.google.com/store/apps/details?id=com.example"},{"type":"appleStore","url":"https://apps.apple.com/app/id123456789"}]},'
                 '{"type":"fallback","data":{"url":"https://example.com/download"}}]\n'
                 "\n"
-                "Categories 9, 13, 14, 15, 16, 17, 18, 19, 20, 24, 26, 27, 28, and 31 (Custom Page, "
-                "Document, Wedding, Social Media, Audio, Coupon, Product, Image, Event, Business "
-                "Card, Feedback, Real Estate, Link Page, GS1) plus Restaurant (25, 44) are BLOCKED "
-                "by this server — calling create_qr_code with one of these category IDs returns a "
-                f"message telling the user to create it via {APP_BASE_URL} instead. Don't "
-                "attempt to construct info for these; tell the user to use the Scanova app.\n"
+                "Page categories 9, 14, 17, 18, 20, 24, 25, 26, 27 and 44 (Custom Page, Wedding, "
+                "Coupon, Product, Event, Business Card, Restaurant, Feedback, Real Estate) are made "
+                "with create_page, not create_qr_code: use create_page with its category slug "
+                "(dynamicText, wedding, coupon, product, event, businessCard, restaurant, feedback, "
+                "realEstate).\n"
+                "Categories 13, 15, 16, 19, 28 and 31 (Document, Social Media, Audio, Image, Link "
+                "Page, GS1) are BLOCKED by this server — calling create_qr_code with one of these "
+                f"category IDs returns a message telling the user to create it via {APP_BASE_URL} "
+                "instead. Don't attempt to construct info for these; tell the user to use the Scanova app.\n"
                 "For any other category not listed above, call get_qr_category_fields to look up "
                 "the correct info schema before attempting create_qr_code."
             ),
         },
         "pattern_info": {
-            "type": "string",
-            "description": "Optional JSON string for QR design (pattern, colors, eyes, frame)",
+            "description": "Optional QR design (pattern, colors, eyes, frame): a JSON string, or the object itself",
+            "oneOf": [{"type": "string"}, {"type": "object"}],
         },
         "custom_domain": {
             "type": "integer",
@@ -91,9 +94,9 @@ UPDATE_QR_PARAMS_SCHEMA = {
     "properties": {
         "name": {"type": "string", "description": "New display name for the QR code"},
         "info": {
-            "type": "string",
+            "type": ["string", "object", "array"],
             "description": (
-                "Updated QR content as a JSON string (structure depends on original category). "
+                "Updated QR content as a JSON string, or the object itself (structure depends on original category). "
                 'URL example: {"type":"url","data":{"url":"https://updated-url.com"}}'
             ),
         },
@@ -617,7 +620,7 @@ UPDATE_USER_ROLE_SCHEMA = {
     "type": "object",
     "properties": {
         "user_id": USER_ID_SCHEMA,
-        "access_level": {"type": "string", "description": "New access level to assign"},
+        "access_level": {"type": "integer", "description": "The new role: the role's id (from list_user_roles), as add_user takes it"},
     },
     "required": ["user_id", "access_level"],
 }

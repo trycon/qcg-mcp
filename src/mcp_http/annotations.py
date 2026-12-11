@@ -62,7 +62,7 @@ DESTRUCTIVE = frozenset({
     "update_user_role",
     # more_tools.py — replaces all of a code's tags; changes or switches off
     # what scanners of a recalled product see; changes or stops an alert.
-    "update_qr_tags", "update_gs1_recall", "update_form_notification",
+    "update_qr_tags", "update_gs1_recall", "update_form_notification", "delete_form_notification",
     # page_tools.py — replaces what everyone scanning the code sees.
     "publish_page",
 })
@@ -73,7 +73,7 @@ IDEMPOTENT = frozenset({
     "update_folder", "update_form", "update_lead_list", "update_user_role",
     "attach_form_to_qr", "attach_lead_list_to_qr", "detach_form_from_qr", "detach_lead_list_from_qr",
     "move_qr_codes_to_folder", "unassign_qr_codes_from_folder",
-    "update_qr_tags", "update_gs1_recall", "update_form_notification", "restore_qr_codes",
+    "update_qr_tags", "update_gs1_recall", "update_form_notification", "delete_form_notification", "restore_qr_codes",
 })
 
 

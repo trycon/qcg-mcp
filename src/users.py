@@ -104,8 +104,8 @@ def create_custom_role(name: str, permissions: list, api_key: str = None) -> dic
         return {"error": f"API request failed: {str(e)}"}
 
 
-def update_user_role(user_id: str, access_level: str, api_key: str = None) -> dict:
-    """PATCH /multi-users/{id}/ — update a user's access_level."""
+def update_user_role(user_id: str, access_level: int, api_key: str = None) -> dict:
+    """PATCH /multi-users/{id}/ — update a user's access_level (the role's id, as add_user sends it)."""
     if not api_key:
         return _auth_error()
     if not user_id:

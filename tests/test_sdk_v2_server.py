@@ -70,12 +70,15 @@ _NEW_PARAMS = {"update_qr_code": {"high_accuracy_geo_fencing_config"}}
 # get_qr_analytics' dates are `format: date`, optional (the last 30 days), and q has the API's 200-code cap.
 # update_qr_code is a partial update needing only qrid (F10); list_qr_codes and get_account_stats give the code
 # counts by one rule, with drafts beside them, in their descriptions and output (F5, analytics.QR_COUNT_RULE).
+# QCG-21110: create_qr_code's pattern_info may be the design object itself (sent as JSON); update_user_role's
+# access_level is the role's id (an integer), as add_user takes it.
 _REWRITTEN = {
     "create_form", "attach_form_to_qr", "download_qr_code", "add_user", "get_qr_analytics",
-    "update_qr_code", "list_qr_codes", "get_account_stats",
+    "update_qr_code", "list_qr_codes", "get_account_stats", "create_qr_code", "update_user_role",
 }
-# Re-described only: get_qr_analytics points at top_qr_codes_by_scans for ranking the whole account.
-_REDESCRIBED = {"get_qr_analytics"}
+# Re-described only: get_qr_analytics points at top_qr_codes_by_scans for ranking the whole account;
+# delete_qr_code says the code moves to the Trash (QCG-21110), as the API does.
+_REDESCRIBED = {"get_qr_analytics", "delete_qr_code"}
 
 
 def test_tools_list_matches_the_pre_upgrade_server_on_both_eras():

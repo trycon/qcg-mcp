@@ -75,7 +75,7 @@ Add the following configuration to your IDE's MCP settings:
 
 ## Tools
 
-97 tools. **Type** is the tool's MCP annotation: read-only, write (only adds), or destructive (can change or switch off something live — hosts should confirm first).
+98 tools. **Type** is the tool's MCP annotation: read-only, write (only adds), or destructive (can change or switch off something live — hosts should confirm first).
 
 ### Documentation
 
@@ -89,7 +89,7 @@ Add the following configuration to your IDE's MCP settings:
 | Tool | Type | Description |
 |---|---|---|
 | `get_qr_categories` | Read-only | List available QR code categories (URL, vCard, WiFi, Document, Social Media, etc.) |
-| `get_qr_category_fields` | Read-only | Return the required/optional `info` JSON field reference for a QR code category (or all categories if none is given) — static reference data, no API call |
+| `get_qr_category_fields` | Read-only | Return the required/optional `info` JSON field reference for a QR code category (or all categories if none is given) — static reference data, no API call; page categories point to create_page |
 | `validate_qr_info` | Read-only | Validate a category + info JSON payload before calling create_qr_code or update_qr_code — catches malformed JSON, missing required fields, and invalid URLs/emails ahead of time |
 
 ### QR code design
@@ -112,8 +112,8 @@ Add the following configuration to your IDE's MCP settings:
 | `update_qr_code` | Destructive | Update an existing QR code: only the fields given change (partial update) |
 | `activate_qr_code` | Write | Activate a QR code |
 | `deactivate_qr_code` | Destructive | Deactivate a QR code |
-| `delete_qr_code` | Destructive | Permanently delete a QR code |
-| `download_qr_code` | Read-only | Download QR code image in PNG, JPG, or PDF format |
+| `delete_qr_code` | Destructive | Delete a QR code: it moves to the Trash (restore_qr_codes brings it back); deleting one already in the Trash is permanent |
+| `download_qr_code` | Read-only | Download QR code image in PNG, JPG, or PDF format (inline up to 50 KB; larger files say where to get them) |
 | `list_tags` | Read-only | List tags attached to (or assignable against) the account's QR codes |
 | `list_trashed_qr_codes` | Read-only | List QR codes in the trash (deleted but restorable), with when each was deleted and its scan count |
 | `restore_qr_codes` | Write | Restore QR codes from the trash so they work again |
@@ -152,6 +152,7 @@ Add the following configuration to your IDE's MCP settings:
 | `list_form_notifications` | Read-only | List the email alerts set up for new form responses: who they go to, how often, which forms, and whether each is on |
 | `create_form_notification` | Write | Email someone when forms get new responses — for every response, or as a daily, weekly or monthly digest |
 | `update_form_notification` | Destructive | Change a form alert: its recipient, frequency or forms, or switch it on or off |
+| `delete_form_notification` | Destructive | Delete a form alert for good (to pause it, switch it off with update_form_notification) |
 
 ### Lead lists (legacy)
 
@@ -294,6 +295,8 @@ Tool definitions are public, like API docs: `initialize`, `tools/list`, `ping`, 
 and the UI resources need no key, return the same generic catalogue to everyone and never reach the
 Scanova API. They're limited per client IP (`ANON_RATE_LIMIT_PER_MINUTE`, default 60; the client IP
 is taken from the `X-Forwarded-For` entries added by `TRUSTED_PROXY_HOPS` proxies, default 2).
+A tool call whose key Scanova rejects (expired, revoked, another environment) also returns `401`, with
+`error="invalid_token"` in the challenge, so clients refresh the token (a batch keeps it as a tool error).
 Calling a tool, or any other method, without a key returns `401` with a `WWW-Authenticate`
 challenge pointing at the protected-resource metadata.
 
@@ -308,7 +311,8 @@ app") use `APP_BASE_URL`. Unset, it follows `API_BASE_URL` (`api.qa.scanova.io` 
 so a QA server never links to production; `deploy/qa/qa.env` sets it explicitly.
 
 **Code counts.** `get_account_stats` (`qr_code_counts`), `list_qr_codes` (`count`) and
-`get_analytics_overview` (`all_time.count_total_qr_codes`) count QR codes the way the app's QR Codes list
+`get_analytics_overview` (`all_time.count_total_qr_codes`), `get_qr_health` (`summary.totalQrs`) and
+`top_qr_codes_by_scans` (`qr_code_counts`) count QR codes the way the app's QR Codes list
 does: every code, drafts included, with `drafts` and `published` beside the total. `total_qr_count` from
 `get_account_stats` stays the plan-quota count (no drafts, no GS1 codes).
 

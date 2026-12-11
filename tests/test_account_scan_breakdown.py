@@ -40,7 +40,7 @@ def test_request_covers_the_whole_account(post):
     assert c["body"] == {"filter_by": "qrid", "q": ["all"]}
     assert c["params"] == {
         "type": "device,geography", "from": "2026-10-01", "to": "2026-10-31",
-        "exclude_bot_scan": True, "all": "true",
+        "exclude_bot_scan": True, "all": "true", "overview": "true",
     }
     assert c["headers"]["Authorization"] == "k"
 

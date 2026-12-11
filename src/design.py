@@ -76,8 +76,7 @@ DESIGN_OPTIONS = {
     "gradient_styles": GRADIENT_STYLES,
     "eye_shapes": {
         "description": "Shape codes for the three corner finder patterns (TL, TR, BL). "
-                       "Shape0–Shape10 are the standard set; Shape15–Shape59 are advanced styles. "
-                       "Use get_design_docs to see visual examples.",
+                       "Shape0–Shape10 are the standard set; Shape15–Shape59 are advanced styles.",
         "values": EYE_SHAPES,
     },
     "shape_container_ids": {
@@ -114,6 +113,23 @@ DESIGN_OPTIONS = {
 # Builder
 # ---------------------------------------------------------------------------
 
+# dataInfo.logo is an object (qcg-backend qr_manager/json_schema/patterns/components/logo.json); these are the app's
+# defaults for a new logo (qcg-frontend-next logo designer: excavated, size 30, margin 2).
+LOGO_DEFAULTS = {"source": "logo", "excavated": True, "size": 30, "margin": 2}
+
+
+def _logo_object(existing, logo_url):
+    """dataInfo.logo: the existing logo (an object, or a legacy URL string) with `logo_url` as its new image."""
+    if isinstance(existing, str):
+        existing = {**LOGO_DEFAULTS, "url": existing} if existing else None
+    if logo_url is None:
+        return existing if isinstance(existing, dict) else None
+    if not logo_url:
+        return None  # an empty logo_url removes the logo
+    base = existing if isinstance(existing, dict) else LOGO_DEFAULTS
+    return {**base, "url": logo_url}
+
+
 def build_pattern_info(
     pattern: str = "Default",
     start_color: str = "#000000",
@@ -142,6 +158,7 @@ def build_pattern_info(
     error_correction: str = "M",
     logo_url: str = None,
     padding: int = None,
+    logo: dict | str = None,
 ) -> str:
     """
     Build a pattern_info JSON string from human-friendly parameters.
@@ -155,8 +172,9 @@ def build_pattern_info(
     }
     if dot_scale is not None:
         data_info["dotScale"] = max(10, min(100, int(dot_scale)))
-    if logo_url is not None:
-        data_info["logo"] = logo_url
+    logo_object = _logo_object(logo, logo_url)
+    if logo_object is not None:
+        data_info["logo"] = logo_object
 
     eye_entry = {
         "innerEyeColor": eye_inner_color,
@@ -224,7 +242,7 @@ def extract_design_args(pi: dict) -> dict:
     if "endColor" in di:        args["end_color"] = di["endColor"]
     if "gradientStyle" in di:   args["gradient_style"] = di["gradientStyle"]
     if "dotScale" in di:        args["dot_scale"] = di["dotScale"]
-    if "logo" in di:            args["logo_url"] = di["logo"]
+    if di.get("logo"):          args["logo"] = di["logo"]  # the whole object (a legacy string is converted on save)
     if "backGroundColor" in pi: args["background_color"] = pi["backGroundColor"]
     if "errorCorrection" in pi: args["error_correction"] = pi["errorCorrection"]
     if "padding" in pi:         args["padding"] = pi["padding"]

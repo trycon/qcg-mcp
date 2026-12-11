@@ -9,7 +9,9 @@ module adds what's specific to hosting Scanova's server:
   Apps challenge, a service description at ``/``);
 - lazy authentication: discovery (``tools/list``, UI resources…) is public, but
   a request that needs a Scanova credential and has none gets HTTP 401 with a
-  ``WWW-Authenticate`` challenge, so OAuth-capable clients start sign-in;
+  ``WWW-Authenticate`` challenge, so OAuth-capable clients start sign-in; a single
+  ``tools/call`` whose credential Scanova rejects gets 401 too (``invalid_token``),
+  so clients refresh it;
 - a keep-alive ``GET /mcp`` stream for legacy clients that treat a 405 there
   as the connector being down (claude.ai's connector proxy);
 - per-caller rate limits (HTTP 429 with Retry-After);
@@ -42,7 +44,7 @@ from config import (
     TRUSTED_PROXY_HOPS,
 )
 from mcp_http.rate_limit import RateLimiter, credential_key
-from mcp_http.sdk_server import SERVER_VERSION, api_key_from_headers, build_server
+from mcp_http.sdk_server import AUTH_FAILED_CODE, SERVER_VERSION, api_key_from_headers, build_server
 
 log = logging.getLogger("mcp")
 
@@ -65,6 +67,8 @@ PUBLIC_METHODS = frozenset({
 
 RESOURCE_METADATA_URL = f"{MCP_RESOURCE_URL}/.well-known/oauth-protected-resource/mcp"
 WWW_AUTHENTICATE = f'Bearer realm="Scanova MCP", resource_metadata="{RESOURCE_METADATA_URL}"'
+# A credential was sent but Scanova rejected it (expired, revoked, other environment): RFC 6750 invalid_token.
+INVALID_TOKEN_CHALLENGE = f'Bearer realm="Scanova MCP", error="invalid_token", resource_metadata="{RESOURCE_METADATA_URL}"'
 
 SERVICE_INFO = {
     "service": "Scanova MCP Server",
@@ -161,6 +165,46 @@ def _rate_limited(retry_after: float) -> JSONResponse:
     )
 
 
+def _auth_failed(body: bytes) -> bool:
+    """True when a JSON-RPC response body is a tool result whose Scanova credential was rejected (sdk_server)."""
+    try:
+        parsed = json.loads(body or b"null")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return False
+    result = parsed.get("result") if isinstance(parsed, dict) else None
+    structured = result.get("structuredContent") if isinstance(result, dict) else None
+    return isinstance(structured, dict) and structured.get("code") == AUTH_FAILED_CODE
+
+
+def _auth_failure_as_401(send: Send) -> Send:
+    """Wrap `send` so a tools/call answer whose credential Scanova rejected goes out as HTTP 401 with an
+    `invalid_token` challenge (the tool-error body is kept). Responses are single JSON bodies (json_response=True);
+    anything streamed passes through unchanged."""
+    start: Message | None = None
+    chunks: list[bytes] = []
+
+    async def wrapped(message: Message) -> None:
+        nonlocal start
+        if message["type"] == "http.response.start":
+            start = message
+            return
+        if start is None or message["type"] != "http.response.body":
+            await send(message)
+            return
+        chunks.append(message.get("body", b""))
+        if message.get("more_body", False):
+            return
+        body = b"".join(chunks)
+        if start["status"] == 200 and _auth_failed(body):
+            headers = [(k, v) for k, v in start.get("headers", []) if k.lower() != b"www-authenticate"]
+            headers.append((b"www-authenticate", INVALID_TOKEN_CHALLENGE.encode()))
+            start = {**start, "status": 401, "headers": headers}
+        await send(start)
+        await send({"type": "http.response.body", "body": body, "more_body": False})
+
+    return wrapped
+
+
 class McpFrontMiddleware:
     """Runs in front of the SDK's /mcp endpoint; everything else passes through."""
 
@@ -225,6 +269,11 @@ class McpFrontMiddleware:
                 return {"type": "http.request", "body": body, "more_body": False}
             return await receive()
 
+        # A single tools/call whose credential Scanova rejected answers HTTP 401 (below), so the client refreshes
+        # its token as the MCP auth spec expects. A batch keeps it as a tool error: one rejected call can't speak
+        # for the whole HTTP response.
+        if methods == ["tools/call"] and body.lstrip()[:1] == b"{":
+            send = _auth_failure_as_401(send)
         await self.app(scope, replay, send)
 
     @staticmethod

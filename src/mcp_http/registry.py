@@ -271,7 +271,8 @@ def list_mcp_tools():
         _tool(
             "delete_qr_code",
             "Delete QR code",
-            "Permanently delete a QR code",
+            "Delete a QR code: it moves to the Trash, and restore_qr_codes brings it back. Deleting a code that is "
+            "already in the Trash removes it permanently.",
             DESTRUCTIVE_TOOL_ANNOTATIONS_JSON,
             {"type": "object", "properties": {"qrid": QRID_SCHEMA}, "required": ["qrid"]},
         ),

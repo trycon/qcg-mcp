@@ -28,7 +28,7 @@ from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT7
 
 import page_blocks
-from api_response import INVALID_ID, field_error
+from api_response import INVALID_ID, as_error, field_error, lookup_error, not_found
 from config import APP_BASE_URL
 from mcp_http.more_tools import _SEGMENT, MoreTool, _input, _missing, _object
 from scanova_api import NO_KEY, scanova, scanova_upload
@@ -38,6 +38,8 @@ BUILDER_URL = APP_BASE_URL + "/qr/{qrid}/landing"
 MAX_CHANGES = 40
 # What the builder shows for an unnamed page.
 DEFAULT_NAME = "Landing Page"
+# Sent on create_page's create call only (see there).
+NEXT_CLIENT_HEADER = {"X-Qcg-Client": "next"}
 
 
 def _id_ok(value) -> bool:
@@ -286,7 +288,7 @@ def _resolve_theme(ref, api_key):
         return None, "Give a theme's id or slug."
     theme = scanova("GET", f"theme/{ref}/", api_key)
     if not isinstance(theme, dict) or "error" in theme or "id" not in theme:
-        return None, f"There's no theme {ref!r} — list_page_themes shows the ones available."
+        return None, lookup_error(theme, f"There's no theme {ref!r} — list_page_themes shows the ones available.")
     return theme, None
 
 
@@ -306,7 +308,7 @@ def _template(slug, api_key):
         return None, None, None, None, "Give a template's slug."
     t = scanova("GET", f"page-template/{slug}/", api_key)
     if not isinstance(t, dict) or "error" in t:
-        return None, None, None, None, f"There's no page template {slug!r} — list_page_templates shows them."
+        return None, None, None, None, lookup_error(t, f"There's no page template {slug!r} — list_page_templates shows them.")
     raw = t.get("blocks_json")
     raw = _parsed(raw) if isinstance(raw, str) else raw
     if isinstance(raw, list):
@@ -368,7 +370,8 @@ def apply_changes(env: dict, changes: list, category: str, api_key: str):
     for n, change in enumerate(changes, 1):
         op = change.get("op")
         ref = change.get("block")
-        fail = lambda msg: (None, done, f"Change {n} ({op}): {msg} Nothing was changed.")  # noqa: E731
+        # An upstream error (a dict, see api_response.lookup_error) goes back as it came, status code intact.
+        fail = lambda msg: (None, done, msg if isinstance(msg, dict) else f"Change {n} ({op}): {msg} Nothing was changed.")  # noqa: E731
         if op == "add":
             block, err = _new_block(change, category)
             if err:
@@ -494,7 +497,7 @@ def _get_page(qrid, api_key):
     """(qr, envelope, error)"""
     qr = scanova("GET", f"qr/{qrid}/", api_key)
     if _failed(qr):
-        return None, None, f"There's no QR code {qrid!r} in this account."
+        return None, None, not_found(qr, f"There's no QR code {qrid!r} in this account.")
     env = envelope_of(qr)
     if env is None:
         return qr, None, (
@@ -521,7 +524,7 @@ def _save_draft(qrid, env, api_key, name=None):
 def get_page(a: dict, api_key: str):
     qr, env, err = _get_page(a["qrid"], api_key)
     if err:
-        return {"error": err}
+        return as_error(err)
     report = _page_report(qr, env, api_key)
     if a.get("include_block_data"):
         report["block_data"] = {b["id"]: b.get("data") for b in env["pages"][0]["data"]["blocks"]}
@@ -529,15 +532,18 @@ def get_page(a: dict, api_key: str):
 
 
 def _category_id(slug: str, api_key: str):
+    """(category id, error): the error is the API's own when the categories can't be read (see api_response.lookup_error)."""
     groups = scanova("GET", "qr/category/", api_key)
-    cats = [c for g in groups.values() for c in g] if isinstance(groups, dict) and "error" not in groups else groups if isinstance(groups, list) else []
+    if _failed(groups) and not isinstance(groups, list):
+        return None, lookup_error(groups, f"Couldn't find the {slug} category in this account.")
+    cats = [c for g in groups.values() for c in g] if isinstance(groups, dict) else groups
     for c in cats:
         if isinstance(c, dict) and c.get("slug") == slug:
-            return c.get("id")
-    return None
+            return c.get("id"), None
+    return None, f"Couldn't find the {slug} category in this account."
 
 
-PAGE_CATEGORIES = ["dynamicText", "event", "wedding", "restaurant", "businessCard", "feedback", "realEstate", "coupon", "product", "linkPage"]
+PAGE_CATEGORIES = ["dynamicText", "event", "wedding", "restaurant", "businessCard", "feedback", "realEstate", "coupon", "product"]
 
 
 @_tool()
@@ -549,11 +555,11 @@ def create_page(a: dict, api_key: str):
     if a.get("template"):
         theme_id, theme_config, overrides, page_blocks, err = _template(a["template"], api_key)
         if err:
-            return {"error": err}
+            return as_error(err)
     if a.get("theme"):
         theme, err = _resolve_theme(a["theme"], api_key)
         if err:
-            return {"error": err}
+            return as_error(err)
         theme_id, theme_config = theme["id"], theme.get("config_json")
     if a.get("blocks"):
         page_blocks = []
@@ -572,6 +578,8 @@ def create_page(a: dict, api_key: str):
     if theme_id is None:
         themes = scanova("GET", "theme/", api_key)
         system = [t for t in themes if isinstance(t, dict) and t.get("is_system")] if isinstance(themes, list) else []
+        if not system and isinstance(themes, dict) and "error" in themes:
+            return themes  # the API's own error, e.g. a rejected sign-in (401)
         if not system:
             return {"error": "Couldn't load the themes to start the page with; give a theme or a template."}
         theme_id, theme_config = system[0]["id"], system[0].get("config_json")
@@ -584,13 +592,15 @@ def create_page(a: dict, api_key: str):
         "pages": [{"id": "main", "name": "Page 1", "type": "component", "category": category, "data": {"blocks": page_blocks}}],
     }
     _set_theme(env, theme_id, theme_config)
-    category_id = _category_id(category, api_key)
-    if category_id is None:
-        return {"error": f"Couldn't find the {category} category in this account."}
+    category_id, err = _category_id(category, api_key)
+    if err:
+        return as_error(err)
     body = {"name": name, "category": category_id, "qr_type": "dy", "info": json.dumps(env), "is_draft": True}
     if a.get("custom_domain_id"):
         body["custom_domain"] = a["custom_domain_id"]
-    qr = scanova("POST", "qr/", api_key, body=body)
+    # X-Qcg-Client: next marks the code as made by the new app's builder (page version 2), so the app opens it in the
+    # page builder. Only here: sent on every call, the backend would refuse edits to older (v<2) pages.
+    qr = scanova("POST", "qr/", api_key, body=body, headers=NEXT_CLIENT_HEADER)
     if _failed(qr):
         return qr if isinstance(qr, dict) else {"error": "Scanova didn't create the page."}
     return _page_report(qr, env, api_key, created=True)
@@ -603,10 +613,10 @@ def edit_page(a: dict, api_key: str):
         return field_error("changes", f"Must be a list of at most {MAX_CHANGES} changes.")
     qr, env, err = _get_page(a["qrid"], api_key)
     if err:
-        return {"error": err}
+        return as_error(err)
     new_env, done, err = apply_changes(env, changes, _category_slug(qr), api_key)
     if err:
-        return {"error": err, "blocks": outline(env)}
+        return err if isinstance(err, dict) else {"error": err, "blocks": outline(env)}
     saved = _save_draft(a["qrid"], new_env, api_key, name=new_env.get("pageName") if new_env.get("pageName") != env.get("pageName") else None)
     if _failed(saved):
         return saved if isinstance(saved, dict) else {"error": "Scanova didn't save the change."}
@@ -618,7 +628,7 @@ def edit_page(a: dict, api_key: str):
 def publish_page(a: dict, api_key: str):
     qr, env, err = _get_page(a["qrid"], api_key)
     if err:
-        return {"error": err}
+        return as_error(err)
     problems = block_problems(env["pages"][0]["data"]["blocks"])
     if problems:
         return {"error": "The page can't be published yet: " + "; ".join(problems), "blocks": outline(env)}
@@ -750,7 +760,7 @@ def list_page_themes(a: dict, api_key: str):
 def get_page_theme(a: dict, api_key: str):
     theme, err = _resolve_theme(a["theme"], api_key)
     if err:
-        return {"error": err}
+        return as_error(err)
     return {k: theme.get(k) for k in ("id", "slug", "name", "description", "category_hints", "is_system", "is_premium", "config_json")}
 
 
@@ -758,7 +768,7 @@ def get_page_theme(a: dict, api_key: str):
 def get_page_template(a: dict, api_key: str):
     t = scanova("GET", f"page-template/{a['template']}/", api_key)
     if _failed(t):
-        return {"error": f"There's no page template {a['template']!r} — list_page_templates shows them."}
+        return not_found(t, f"There's no page template {a['template']!r} — list_page_templates shows them.")
     theme_id, _config, overrides, tpl_blocks, _ = _template(a["template"], api_key)
     theme = t.get("theme") if isinstance(t.get("theme"), dict) else {}
     return {

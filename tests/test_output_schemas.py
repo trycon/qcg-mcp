@@ -32,7 +32,7 @@ RAW_RESPONSES = {
     "field_error": {"error": {"name": ["This field is required."]}, "status_code": 400},
     "page_past_the_end": {"error": {"detail": "Invalid page."}, "status_code": 404},
     "error_object": {"error": {"detail": "Not found."}, "status_code": 404},
-    "drf_validation": {"name": ["This field is required."]},
+    "drf_validation": {"name": ["This field is required."], "status_code": 400},  # a 4xx; the same body in a 2xx is a success
     "jsonrpc_result": {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": json.dumps(QR)}]}},
     "jsonrpc_error": {"jsonrpc": "2.0", "id": 1, "error": {"code": -32000, "message": "boom"}},
     "unparseable": "<html>502 Bad Gateway</html>",

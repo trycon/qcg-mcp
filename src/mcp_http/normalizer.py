@@ -1,7 +1,7 @@
 """
 Normalize every Scanova tool response into a stable, machine-parseable JSON schema.
 
-Output shape (all keys always present):
+Output shape (all keys always present, except `raw`):
 {
     "ok":         bool,
     "status_code": int,
@@ -10,18 +10,11 @@ Output shape (all keys always present):
     "data":       dict | list | null,
     "pagination": {"count": int, "next": int|null, "previous": int|null} | null,
     "error":      any | null,
-    "raw":        any
+    "raw":        any        (error envelopes only: on success it repeated `data` and doubled the output)
 }
 
-Fallback shape (when the raw payload cannot be parsed at all):
-{
-    "ok":            false,
-    "status_code":   int,
-    "parse_error":   str,
-    "raw_text":      str,
-    "content_type":  str,
-    "suggested_fix": str
-}
+Plain text that can't be parsed is a message: {"ok": true, "message": <text>} as `data`.
+(It used to be a parse_error 500 "fallback shape", which made a 2xx text answer look like a failure.)
 """
 
 import ast
@@ -170,8 +163,9 @@ def _try_parse_string(value: str):
 
 def _expand_string_fields(obj):
     """
-    Walk a dict; for any string value that looks like embedded JSON or Python repr,
-    keep the original as `<key>_raw` and add the parsed form as `<key>_parsed`.
+    Walk a dict; any string value that looks like embedded JSON or Python repr is
+    replaced by its parsed form, under the same key. (It used to come back twice, as
+    `<key>_raw` and `<key>_parsed`, doubling large payloads such as a page's `info`.)
     Non-string fields and unparseable strings are left untouched.
     """
     if not isinstance(obj, dict):
@@ -181,8 +175,7 @@ def _expand_string_fields(obj):
         if isinstance(v, str):
             parsed = _try_parse_string(v)
             if parsed is not None:
-                out[f"{k}_raw"] = v
-                out[f"{k}_parsed"] = parsed
+                out[k] = parsed
                 continue
         out[k] = v
     return out
@@ -251,10 +244,16 @@ def _unwrap_jsonrpc(raw: dict, tool_name: str) -> dict | None:
 
 
 def _is_drf_field_errors(raw: dict) -> bool:
-    """DRF's validation-error body: each field maps to a non-empty list of message strings."""
-    return bool(raw) and all(
+    """DRF's validation-error body: each field maps to a non-empty list of message strings — and only on a 4xx.
+    A 2xx body can look the same ({"tags": ["vip", "menu"]} after update_qr_tags) and is a success; api_result
+    passes a 2xx body through as it is (no status_code) and marks every failure with its status_code."""
+    status = raw.get("status_code")
+    if not (isinstance(status, int) and 400 <= status < 500):
+        return False
+    fields = {k: v for k, v in raw.items() if k != "status_code"}
+    return bool(fields) and all(
         isinstance(v, list) and v and all(isinstance(m, str) for m in v)
-        for v in raw.values()
+        for v in fields.values()
     )
 
 
@@ -294,21 +293,9 @@ def normalize(raw, tool_name: str) -> dict:
             raw = json.loads(raw)
         except json.JSONDecodeError:
             parsed = _parse_python_literal(raw)
-            if parsed is not None:
-                raw = parsed
-            else:
-                return {
-                    "ok": False,
-                    "status_code": 500,
-                    "parse_error": "Response was not valid JSON or a Python literal",
-                    "raw_text": raw,
-                    "content_type": "text/plain",
-                    "suggested_fix": (
-                        "Inspect the raw API response. "
-                        "If it is Python repr (single quotes, None, True/False), "
-                        "ensure ast.literal_eval can parse it."
-                    ),
-                }
+            # Plain text that isn't JSON or a Python literal is a message: a 2xx answered in text ("Tags updated")
+            # is a success, not a parse failure (errors keep their status in api_result's {"error", "status_code"}).
+            raw = parsed if parsed is not None else {"ok": True, "message": raw}
 
     # Wrap bare scalars
     if not isinstance(raw, (dict, list)):
@@ -334,7 +321,6 @@ def normalize(raw, tool_name: str) -> dict:
             "data": raw,
             "pagination": None,
             "error": None,
-            "raw": _strip_binary(raw),
         }
 
     # ------------------------------------------------------------------ #
@@ -388,7 +374,6 @@ def normalize(raw, tool_name: str) -> dict:
             "data": [],
             "pagination": {"next": None, "previous": None},
             "error": None,
-            "raw": _strip_binary(raw),
         }
 
     if is_error:
@@ -437,7 +422,6 @@ def normalize(raw, tool_name: str) -> dict:
                 "previous": _extract_page_number(raw.get("previous")),
             },
             "error": None,
-            "raw": _strip_binary(raw),
         }
 
     # ------------------------------------------------------------------ #
@@ -451,5 +435,4 @@ def normalize(raw, tool_name: str) -> dict:
         "data": _expand_string_fields(raw),
         "pagination": None,
         "error": None,
-        "raw": _strip_binary(raw),
     }

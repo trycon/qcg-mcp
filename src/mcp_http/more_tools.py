@@ -173,6 +173,14 @@ def _create_form_notification(a: dict, k: str):
     return _missing(a, "name", "to", "form_ids") or scanova("POST", "forms/notification/", k, body=_notification_body(a))
 
 
+def _delete_form_notification(a: dict, k: str):
+    """DELETE forms/notification/{id}/ (qcg-backend FormNotificationRetrieveUpdateDestroyView): 204 on success."""
+    if err := _missing(a, "notification_id"):
+        return err
+    path, err = _path("forms/notification/{notification_id}/", a)
+    return err or scanova("DELETE", path, k)
+
+
 def _update_form_notification(a: dict, k: str):
     if err := _missing(a, "notification_id"):
         return err
@@ -211,7 +219,26 @@ def _update_qr_tags(a: dict, k: str):
     if any("," in t for t in tags):
         return {"error": "A tag can't contain a comma."}
     path, err = _path("qr/{qrid}/tags/", a)
-    return err or scanova("PATCH", path, k, body={"tags": ", ".join(tags)})
+    if err:
+        return err
+    saved = scanova("PATCH", path, k, body={"tags": ", ".join(tags)})
+    if isinstance(saved, dict) and "error" in saved:
+        return saved
+    # The PATCH's answer isn't the code's tags (Scanova stores them lower-cased, and its body varies), so read the
+    # code back and report the tags it really has now.
+    qrid = str(a["qrid"]).strip()
+    qr = scanova("GET", f"qr/{qrid}/", k)
+    if not isinstance(qr, dict) or "error" in qr:
+        return {"qrid": qrid, "tags": tags, "note": "The tags were saved; reading them back failed."}
+    return {"qrid": qrid, "tags": _tags_of(qr)}
+
+
+def _tags_of(qr: dict) -> list:
+    """A QR code's tags as the API gives them: `tags_list` (qcg-backend QRCode serializer), else `tags`."""
+    current = qr.get("tags_list") if isinstance(qr.get("tags_list"), list) else qr.get("tags")
+    if isinstance(current, str):
+        return [t.strip() for t in current.split(",") if t.strip()]
+    return [t for t in current or [] if isinstance(t, str)]
 
 
 _RECALL_FIELDS = {
@@ -286,6 +313,25 @@ TOP_DEFAULT_LIMIT = 10
 TOP_MAX_LIMIT = 50
 
 
+def _counts(k: str) -> dict:
+    """{"qr_code_counts": …} by analytics.QR_COUNT_RULE, or {} when the counts can't be read."""
+    counts = qr_code_counts(k)
+    return {"qr_code_counts": counts} if counts is not None else {}
+
+
+def _qr_health(a: dict, k: str):
+    """qr/health/, with its total by QR_COUNT_RULE: the health check's own totalQrs leaves some codes out, so it
+    disagreed with get_account_stats and list_qr_codes. Its own number stays as summary.qrsChecked."""
+    out = scanova("GET", "qr/health/", k)
+    if not isinstance(out, dict) or out.get("error") is not None:
+        return out
+    counts = _counts(k)
+    summary = out.get("summary")
+    if counts and isinstance(summary, dict):
+        out = {**out, "summary": {**summary, "qrsChecked": summary.get("totalQrs"), "totalQrs": counts["qr_code_counts"]["qr_codes"]}}
+    return {**out, **counts}
+
+
 def _top_qr_codes_by_scans(a: dict, k: str, today: date | None = None):
     """
     The account's QR codes ranked by scans in a period, ranked and cut here.
@@ -336,6 +382,7 @@ def _top_qr_codes_by_scans(a: dict, k: str, today: date | None = None):
         "qr_codes_counted": len(rows),
         "qr_codes_with_scans": sum(1 for r in rows if r[1] > 0),
         "top": top,
+        **_counts(k),
     }
 
 
@@ -432,6 +479,15 @@ MORE_TOOLS: list[MoreTool] = [
         _object({"id": {"type": "integer"}, "name": {"type": "string"}, "to": {"type": "string"}, "frequency_display": {"type": "string"}, "form_list": {"type": "array"}, "is_active": {"type": "boolean"}}),
         _update_form_notification,
     ),
+    MoreTool(
+        "delete_form_notification", "Delete a form alert", (
+            "Delete a form alert for good: its recipient stops getting emails about new responses. "
+            "To pause it instead, use update_form_notification with is_active false."
+        ), "Forms", "forms/notification/{notification_id}/",
+        _input({"notification_id": {"type": "integer", "description": "The alert's id (from list_form_notifications)"}}, ("notification_id",)),
+        _object({"success": {"type": "boolean"}}),
+        _delete_form_notification,
+    ),
     # ── QR codes ──
     MoreTool(
         "list_trashed_qr_codes", "List deleted QR codes",
@@ -452,15 +508,17 @@ MORE_TOOLS: list[MoreTool] = [
     MoreTool(
         "get_qr_health", "Check QR code health", (
             "The account's QR code health check: problems that stop codes working as intended — e.g. inactive or "
-            "expired codes, broken destinations, forms or custom domains that need attention."
-        ), "QR codes", "qr/health/", _input(), _object(), _get("qr/health/"),
+            "expired codes, broken destinations, forms or custom domains that need attention. summary.totalQrs is "
+            "the account's code count (qr_code_counts); summary.qrsChecked how many codes the check looked at. "
+            + QR_COUNT_RULE
+        ), "QR codes", "qr/health/", _input(), _object({"summary": {"type": "object"}, "issues": {"type": "array"}, "qr_code_counts": {"type": "object"}}), _qr_health,
     ),
     MoreTool(
         "update_qr_tags", "Set a QR code's tags",
         "Replace a QR code's tags with the ones given (an empty list removes them all). Tags that don't exist yet are created.",
         "QR codes", "qr/{qrid}/tags/",
         _input({"qrid": _QRID, "tags": {"type": "array", "items": {"type": "string", "maxLength": 50}, "maxItems": 20, "description": "The complete set of tags"}}, ("qrid", "tags")),
-        _object({"tags_list": {"type": "array", "items": {"type": "string"}}}),
+        _object({"qrid": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}, "note": {"type": "string"}}),
         _update_qr_tags,
     ),
     MoreTool(
@@ -505,6 +563,8 @@ MORE_TOOLS: list[MoreTool] = [
             "category, plus the period's total. Use it for \"which of my QR codes got the most scans\" — it covers "
             "every QR code in the account in one call. Default: the last 30 days, top 10. "
             f"{ANALYTICS_PERIOD_RULES} For a longer period, use create_analytics_report."
+            " qr_codes_counted is how many codes the scan breakdown covers; for how many QR codes the account has, "
+            "quote qr_code_counts. " + QR_COUNT_RULE
         ), "Analytics", "analytics/qr/",
         _input({
             "days": {"type": "integer", "minimum": 1, "maximum": TOP_MAX_DAYS, "description": f"The last N days, today included (default {TOP_DEFAULT_DAYS})"},
@@ -520,7 +580,7 @@ MORE_TOOLS: list[MoreTool] = [
                 "rank": {"type": "integer"}, "qrid": {"type": ["string", "null"]}, "name": {"type": "string"},
                 "scans": {"type": "integer"}, "category": {"type": ["string", "null"]},
             }}},
-            "note": {"type": "string"},
+            "note": {"type": "string"}, "qr_code_counts": {"type": "object"},
         }),
         _top_qr_codes_by_scans,
     ),

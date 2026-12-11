@@ -30,7 +30,7 @@ TOOLSETS: dict[str, tuple[str, str, frozenset[str]]] = {
     "forms": ("Forms", "Forms, their responses, per-question analytics, templates and response alerts; attaching forms to QR codes.", frozenset({
         "list_forms", "retrieve_form", "create_form", "update_form", "delete_form", "attach_form_to_qr", "detach_form_from_qr",
         "list_form_responses", "get_form_analytics", "get_form_question_analytics", "list_form_templates",
-        "list_form_notifications", "create_form_notification", "update_form_notification",
+        "list_form_notifications", "create_form_notification", "update_form_notification", "delete_form_notification",
     })),
     "leads": ("Lead lists", "Lead lists and attaching them to QR codes.", frozenset({
         "list_lead_lists", "retrieve_lead_list", "update_lead_list", "delete_lead_list", "attach_lead_list_to_qr", "detach_lead_list_from_qr",

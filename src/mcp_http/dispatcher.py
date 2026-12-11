@@ -24,6 +24,7 @@ from folders import (
 from forms import build_form_blocks, create_form, delete_form, list_forms, retrieve_form, update_form
 from leads import delete_lead_list, list_lead_lists, retrieve_lead_list, update_lead_list
 from qrcode import (
+    PAGE_BUILDER_CATEGORIES,
     activate_qr_code,
     attach_form_to_qr,
     attach_lead_list_to_qr,
@@ -38,6 +39,7 @@ from qrcode import (
     list_qr_codes,
     retrieve_qr_code,
     update_qr_code,
+    use_create_page,
     validate_qr_info,
 )
 from tags import list_tags
@@ -214,9 +216,10 @@ def _list_custom_domains_handler(arguments: dict, api_key: str) -> dict:
 # Coupon, 17 — its info shape is unconfirmed, two sources in Scanova's own
 # frontend codebase disagree) — see QR_CATEGORY_FIELDS in qrcode.py for the
 # per-category detail. Rather than let a freehand-constructed payload fail
-# with a confusing API validation error, these are blocked here with
-# guidance to create them in the app.
-CATEGORIES_REQUIRING_SCANOVA_APP = {9, 13, 14, 15, 16, 17, 18, 19, 20, 24, 25, 26, 27, 28, 31, 44}
+# with a confusing API validation error, these are blocked here: the page
+# categories create_page makes (qrcode.PAGE_BUILDER_CATEGORIES: 9, 14, 17, 18,
+# 20, 24, 25, 26, 27, 44) point to create_page; the rest to the app.
+CATEGORIES_REQUIRING_SCANOVA_APP = {13, 15, 16, 19, 28, 31}
 
 
 def _create_qr_code_handler(arguments: dict, api_key: str) -> dict:
@@ -231,6 +234,8 @@ def _create_qr_code_handler(arguments: dict, api_key: str) -> dict:
         category_id = int(params.get("category"))
     except (TypeError, ValueError):
         category_id = None
+    if category_id in PAGE_BUILDER_CATEGORIES:
+        return {"error": use_create_page(category_id), "attempted_params": params}
     if category_id in CATEGORIES_REQUIRING_SCANOVA_APP:
         return {
             "error": (

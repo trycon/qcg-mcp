@@ -12,6 +12,7 @@ import base64
 import io
 import json
 import logging
+import re
 
 import requests
 
@@ -57,6 +58,38 @@ def contrast_ratio(a: str, b: str):
     la, lb = _luminance(ra), _luminance(rb)
     hi, lo = max(la, lb), min(la, lb)
     return round((hi + 0.05) / (lo + 0.05), 2)
+
+
+# dataInfo.logo as Scanova validates it (qcg-backend qr_manager/json_schema/patterns/components/logo.json).
+LOGO_SOURCES = ("logo", "icon", "text", "upload", "")
+_LOGO_URL = re.compile(r"^https://[^?]+\.(png|jpg|svg|jpeg)$")
+_LOGO_DATA = re.compile(r"^data:image/(png|jpg|jpeg|svg\+xml);base64,[a-zA-Z0-9+/=]+$")
+_LOGO_RANGES = {"size": (1, 500), "margin": (0, 10), "angle": (0, 360), "overlay": (0, 100)}
+_LOGO_KEYS = {"source", "url", "excavated", "size", "margin", "angle", "color", "stroke", "type", "useAsBackground", "overlay"}
+
+
+def logo_shape_problem(logo):
+    """Why Scanova would refuse this dataInfo.logo, or None (no logo, or a valid one)."""
+    if logo is None:
+        return None
+    if not isinstance(logo, dict):
+        return "The logo must be an object ({\"url\": …}), not a bare URL."
+    extra = sorted(set(logo) - _LOGO_KEYS)
+    if extra:
+        return f"The logo has fields Scanova doesn't accept: {', '.join(extra)}."
+    if "source" in logo and logo["source"] not in LOGO_SOURCES:
+        return f"The logo's source must be one of {', '.join(s for s in LOGO_SOURCES if s)}."
+    url = logo.get("url")
+    if url not in (None, "") and not (isinstance(url, str) and (_LOGO_URL.match(url) or _LOGO_DATA.match(url))):
+        return "The logo's URL must be an https link ending in .png, .jpg, .jpeg or .svg (no query string), or a base64 data URL."
+    for key, (low, high) in _LOGO_RANGES.items():
+        value = logo.get(key)
+        if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high):
+            return f"The logo's {key} must be a number from {low} to {high}."
+    for key in ("excavated", "useAsBackground"):
+        if key in logo and not isinstance(logo[key], bool):
+            return f"The logo's {key} must be true or false."
+    return None
 
 
 def check_design(pattern_info: dict) -> list:
@@ -111,6 +144,11 @@ def check_design(pattern_info: dict) -> list:
             "level": "warn",
             "message": "Light dots on a dark background: some phone cameras can't read inverted QR codes.",
         })
+
+    logo_problem = logo_shape_problem(di.get("logo"))
+    if logo_problem:
+        # The same check for preview_qr_design and set_qr_design: a preview Scanova would refuse to save isn't safe.
+        results.append({"check": "logo_shape", "level": "fail", "message": logo_problem})
 
     if di.get("logo") and pattern_info.get("errorCorrection", "M") in ("L", "M"):
         results.append({
