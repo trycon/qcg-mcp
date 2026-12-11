@@ -1,5 +1,9 @@
 """JSON Schema fragments for MCP tool input parameters."""
 
+from config import APP_BASE_URL
+
+from mcp_http.more_tools import ANALYTICS_DEFAULT_DAYS, ANALYTICS_LIMITS, ANALYTICS_MAX_QR_CODES, analytics_date
+
 CREATE_QR_PARAMS_SCHEMA = {
     "type": "object",
     "description": "Scanova API create payload (POST /qr/). See https://docs.scanova.io/api-reference/endpoint/qr_manager/create",
@@ -55,7 +59,7 @@ CREATE_QR_PARAMS_SCHEMA = {
                 "Document, Wedding, Social Media, Audio, Coupon, Product, Image, Event, Business "
                 "Card, Feedback, Real Estate, Link Page, GS1) plus Restaurant (25, 44) are BLOCKED "
                 "by this server — calling create_qr_code with one of these category IDs returns a "
-                "message telling the user to create it via https://app.scanova.io instead. Don't "
+                f"message telling the user to create it via {APP_BASE_URL} instead. Don't "
                 "attempt to construct info for these; tell the user to use the Scanova app.\n"
                 "For any other category not listed above, call get_qr_category_fields to look up "
                 "the correct info schema before attempting create_qr_code."
@@ -67,7 +71,7 @@ CREATE_QR_PARAMS_SCHEMA = {
         },
         "custom_domain": {
             "type": "integer",
-            "description": "Optional custom domain ID assigned in Scanova",
+            "description": "Optional: a custom domain for the QR code's link, by its id (from list_custom_domains)",
         },
         "expire_on": {
             "type": "string",
@@ -81,7 +85,7 @@ CREATE_QR_PARAMS_SCHEMA = {
 UPDATE_QR_PARAMS_SCHEMA = {
     "type": "object",
     "description": (
-        "Fields to update (PUT /qr/{qrid}/). Only include fields to change. "
+        "Fields to update (PATCH /qr/{qrid}/, a partial update). Only include fields to change; the rest are kept. "
         "category, qr_type, and custom_domain cannot be updated after creation."
     ),
     "properties": {
@@ -109,8 +113,8 @@ UPDATE_QR_PARAMS_SCHEMA = {
             "type": "string",
             "description": "Timezone for expiration (e.g. Asia/Kolkata)",
         },
-        "high_accuracy_confirmation": {"type": "boolean"},
-        "high_accuracy_geo_fencing": {"type": "boolean"},
+        "high_accuracy_confirmation": {"type": "boolean", "description": "Location QR codes: ask the scanner to confirm their location"},
+        "high_accuracy_geo_fencing": {"type": "boolean", "description": "Switch geo-fencing on (true) or off (false): only scans inside a set area see the content"},
         # QCG-18611: Geo-fencing by Countries. Send with high_accuracy_geo_fencing: true.
         "high_accuracy_geo_fencing_config": {
             "type": "object",
@@ -153,8 +157,8 @@ UPDATE_QR_PARAMS_SCHEMA = {
                 "redirectUrl": {"type": "string", "description": "URL for fallback redirect"},
             },
         },
-        "high_accuracy_mode": {"type": "boolean"},
-        "high_accuracy_mode_text": {"type": "string"},
+        "high_accuracy_mode": {"type": "boolean", "description": "Ask people who scan for their exact location (true) or not (false)"},
+        "high_accuracy_mode_text": {"type": "string", "description": "The message shown when asking for their location"},
         "lead_list": {
             "description": "Lead list ID to capture leads; use null to remove association",
             "oneOf": [{"type": "integer"}, {"type": "null"}],
@@ -198,7 +202,7 @@ DOWNLOAD_QR_PARAMS_SCHEMA = {
 
 QRID_SCHEMA = {
     "type": "string",
-    "description": "Scanova QR code ID (e.g. Qc22580d20dd14c44)",
+    "description": "Which QR code: its qrid, e.g. Qc22580d20dd14c44 (from list_qr_codes)",
 }
 
 # ---------------------------------------------------------------------------
@@ -281,16 +285,25 @@ ACCOUNT_STATS_SCHEMA = {
                     "custom_domain_count", "lead_list_count", "shared_user_count",
                 ],
             },
-            "description": "Fields to include (omit for all)",
+            "description": "Which totals to include (omit for all)",
         }
     },
 }
 
+# Left out, from_date and to_date default to the last 30 days (to_date today); they used to be required, and a call
+# without them failed. Given dates go to the API unchanged.
+_DEFAULTED = f" Default: the last {ANALYTICS_DEFAULT_DAYS} days, today included."
+
 GET_QR_ANALYTICS_SCHEMA = {
     "type": "object",
+    "description": ANALYTICS_LIMITS,
     "properties": {
         "filter_by": _FILTER_BY_SCHEMA,
-        "q": _Q_SCHEMA,
+        "q": {
+            **_Q_SCHEMA,
+            "maxItems": ANALYTICS_MAX_QR_CODES,
+            "description": f"{_Q_SCHEMA['description']}; at most {ANALYTICS_MAX_QR_CODES} QR codes in all",
+        },
         "types": {
             "type": "array",
             "items": {
@@ -302,28 +315,30 @@ GET_QR_ANALYTICS_SCHEMA = {
             },
             "description": "Metric breakdowns to retrieve",
         },
-        "from_date": {"type": "string", "description": "Start date (YYYY-MM-DD)"},
-        "to_date": {"type": "string", "description": "End date (YYYY-MM-DD)"},
-        "exclude_bot_scan": {"type": "boolean", "default": False, "description": "Exclude bot scans"},
+        "from_date": analytics_date("Start date; not after to_date." + _DEFAULTED),
+        "to_date": analytics_date("End date." + _DEFAULTED),
+        "exclude_bot_scan": {"type": "boolean", "default": False, "description": "Leave out scans from bots"},
     },
-    "required": ["filter_by", "q", "types", "from_date", "to_date"],
+    "required": ["filter_by", "q", "types"],
 }
 
 GET_ACCOUNT_SCAN_BREAKDOWN_SCHEMA = {
     "type": "object",
+    "description": ANALYTICS_LIMITS,
     "properties": {
         k: v for k, v in GET_QR_ANALYTICS_SCHEMA["properties"].items() if k not in ("filter_by", "q")
     },
-    "required": ["types", "from_date", "to_date"],
+    "required": ["types"],
 }
 
 EXPORT_ANALYTICS_SCHEMA = {
     "type": "object",
+    "description": ANALYTICS_LIMITS,
     "properties": {
         "filter_by": _FILTER_BY_SCHEMA,
         "q": _Q_SCHEMA,
-        "from_date": {"type": "string", "description": "Start date (YYYY-MM-DD)"},
-        "to_date": {"type": "string", "description": "End date (YYYY-MM-DD)"},
+        "from_date": analytics_date("Start date; not after to_date"),
+        "to_date": analytics_date("End date"),
         "file_format": {
             "type": "string",
             "enum": ["xls", "xlsx", "pdf"],
@@ -337,11 +352,12 @@ EXPORT_ANALYTICS_SCHEMA = {
 
 EXPORT_RAW_SCANS_SCHEMA = {
     "type": "object",
+    "description": ANALYTICS_LIMITS,
     "properties": {
         "filter_by": _FILTER_BY_SCHEMA,
         "q": _Q_SCHEMA,
-        "from_date": {"type": "string", "description": "Start date (YYYY-MM-DD)"},
-        "to_date": {"type": "string", "description": "End date (YYYY-MM-DD)"},
+        "from_date": analytics_date("Start date; not after to_date"),
+        "to_date": analytics_date("End date"),
         "file_format": {
             "type": "string",
             "enum": ["csv", "xls", "xlsx"],
@@ -367,7 +383,7 @@ FOLDER_TYPE_SCHEMA = {
     "enum": ["qr", "page"],
     "description": "'qr' for QR code folders, 'page' for page folders",
 }
-FOLDER_ID_SCHEMA = {"type": "integer", "description": "Numeric folder ID"}
+FOLDER_ID_SCHEMA = {"type": "integer", "description": "Which folder: its numeric id (from list_folders)"}
 
 CREATE_FOLDER_SCHEMA = {
     "type": "object",
@@ -414,7 +430,7 @@ DELETE_FOLDER_SCHEMA = {
 MOVE_QR_TO_FOLDER_SCHEMA = {
     "type": "object",
     "properties": {
-        "folder_id": FOLDER_ID_SCHEMA,
+        "folder_id": {**FOLDER_ID_SCHEMA, "description": "The folder to move them into: its numeric id (from list_folders)"},
         "qr_code_ids": {
             "type": "array",
             "items": {"type": "string"},
@@ -445,7 +461,7 @@ UNASSIGN_QR_FROM_FOLDER_SCHEMA = {
 # Forms
 # ---------------------------------------------------------------------------
 
-FORM_ID_SCHEMA = {"type": "string", "description": "Form ID"}
+FORM_ID_SCHEMA = {"type": "string", "description": "Which form: its form_id, e.g. F1a2b3c (from list_forms)"}
 
 LIST_FORMS_SCHEMA = {
     "type": "object",
@@ -468,7 +484,7 @@ CREATE_FORM_SCHEMA = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "question": {"type": "string", "maxLength": 200},
+                    "question": {"type": "string", "maxLength": 200, "description": "The question as people will read it"},
                     "type": {
                         "type": "string",
                         "enum": [
@@ -480,7 +496,7 @@ CREATE_FORM_SCHEMA = {
                         "description": "The answer type; multipleChoice, checkbox and dropdown need options",
                     },
                     "options": {"type": "array", "items": {"type": "string", "maxLength": 200}, "description": "Choices, for multipleChoice/checkbox/dropdown"},
-                    "required": {"type": "boolean", "default": False},
+                    "required": {"type": "boolean", "default": False, "description": "Must be answered before the form can be sent (default false)"},
                     "description": {"type": "string", "description": "Help text under the question"},
                 },
                 "required": ["question"],
@@ -550,9 +566,9 @@ UPDATE_LEAD_LIST_SCHEMA = {
 LIST_TAGS_SCHEMA = {
     "type": "object",
     "properties": {
-        "name": {"type": "string", "description": "Case-insensitive prefix filter"},
-        "page": {"type": "integer", "description": "Page number"},
-        "page_size": {"type": "integer", "minimum": 1, "maximum": 100, "default": 10},
+        "name": {"type": "string", "description": "Only tags whose name starts with this (not case-sensitive)"},
+        "page": {"type": "integer", "description": "Page number (default 1)"},
+        "page_size": {"type": "integer", "minimum": 1, "maximum": 100, "default": 10, "description": "Tags per page (default 10)"},
     },
 }
 
@@ -566,15 +582,21 @@ GET_CURRENT_PLAN_SCHEMA = {"type": "object", "properties": {}}
 # Users
 # ---------------------------------------------------------------------------
 
-USER_ID_SCHEMA = {"type": "string", "description": "User ID"}
+USER_ID_SCHEMA = {"type": "string", "description": "Which team member: their user id (from list_users)"}
 
 ADD_USER_SCHEMA = {
     "type": "object",
     "properties": {
         "email": {"type": "string", "format": "email", "description": "Email address to invite"},
-        "role": {"type": "string", "description": "Role to assign (use list_user_roles to see options)"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 20, "description": "The new user's name (at most 20 characters)"},
+        "access_level": {
+            "type": "integer",
+            "description": "Which role to give them: the role's id (from list_user_roles)",
+        },
     },
-    "required": ["email", "role"],
+    # qcg-backend's MultiUserSerializer requires email, name and access_level (the role's pk); the old
+    # {email, role} body failed every time.
+    "required": ["email", "name", "access_level"],
 }
 
 CREATE_CUSTOM_ROLE_SCHEMA = {
@@ -638,7 +660,7 @@ SET_QR_DESIGN_SCHEMA = {
         "Call get_qr_design_options first to see all available patterns, eye shapes, and frame IDs."
     ),
     "properties": {
-        "qrid": {"type": "string", "description": "Scanova QR code ID to apply the design to"},
+        "qrid": {"type": "string", "description": "Which QR code to restyle: its qrid (from list_qr_codes)"},
         "pattern": {
             "type": "string",
             "description": (
@@ -827,7 +849,7 @@ GET_QR_CATEGORIES_SCHEMA = {
             "type": "string",
             "enum": ["all", "recommended", "use_case", "content_type", "favourite"],
             "default": "all",
-            "description": "Category view filter",
+            "description": "Which categories to show: all (default), recommended, by use case, by content type, or favourites",
         }
     },
 }
@@ -851,7 +873,7 @@ DOWNLOAD_QR_PRINTABLE_SCHEMA = {
 ATTACH_FORM_TO_QR_SCHEMA = {
     "type": "object",
     "properties": {
-        "qrid": {"type": "string", "description": "Scanova QR code ID"},
+        "qrid": {"type": "string", "description": "Which QR code: its qrid, e.g. Qc22580d20dd14c44 (from list_qr_codes)"},
         "form_id": {"type": ["integer", "string"], "description": "The form to attach: its numeric id, or its form_id (e.g. F1a2b3c)"},
     },
     "required": ["qrid", "form_id"],
@@ -860,8 +882,8 @@ ATTACH_FORM_TO_QR_SCHEMA = {
 ATTACH_LEAD_LIST_TO_QR_SCHEMA = {
     "type": "object",
     "properties": {
-        "qrid": {"type": "string", "description": "Scanova QR code ID"},
-        "lead_list_id": {"type": "integer", "description": "ID of the lead list to attach"},
+        "qrid": {"type": "string", "description": "Which QR code: its qrid, e.g. Qc22580d20dd14c44 (from list_qr_codes)"},
+        "lead_list_id": {"type": "integer", "description": "The lead list to attach: its numeric id (from list_lead_lists)"},
     },
     "required": ["qrid", "lead_list_id"],
 }
@@ -892,7 +914,7 @@ LIST_QR_CODES_INPUT_SCHEMA = {
         },
         "search": {
             "type": "string",
-            "description": "Optional search filter by name",
+            "description": "Only QR codes whose name matches this search",
         },
         "is_page": {
             "type": "boolean",

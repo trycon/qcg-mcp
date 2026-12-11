@@ -1,6 +1,6 @@
 import requests
 from config import SCANOVA_BASE_URL
-from api_response import api_result
+from api_response import REQUIRED, api_result, field_error
 
 _BASE = SCANOVA_BASE_URL.rstrip("/")
 
@@ -32,7 +32,7 @@ def retrieve_lead_list(lead_list_id: str, api_key: str = None) -> dict:
     if not api_key:
         return _auth_error()
     if not lead_list_id:
-        return {"error": "lead_list_id is required"}
+        return field_error("lead_list_id", REQUIRED)
     try:
         resp = requests.get(f"{_BASE}/lead/{lead_list_id}/", headers=_headers(api_key))
         return api_result(resp)
@@ -46,7 +46,7 @@ def update_lead_list(lead_list_id: str, name: str = None, is_active: bool = None
     if not api_key:
         return _auth_error()
     if not lead_list_id:
-        return {"error": "lead_list_id is required"}
+        return field_error("lead_list_id", REQUIRED)
     body = {}
     if name is not None:
         body["name"] = name
@@ -66,7 +66,7 @@ def delete_lead_list(lead_list_id: str, api_key: str = None) -> dict:
     if not api_key:
         return _auth_error()
     if not lead_list_id:
-        return {"error": "lead_list_id is required"}
+        return field_error("lead_list_id", REQUIRED)
     try:
         resp = requests.delete(f"{_BASE}/lead/{lead_list_id}/", headers=_headers(api_key))
         if resp.status_code == 204:
