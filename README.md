@@ -109,7 +109,7 @@ Add the following configuration to your IDE's MCP settings:
 | `open_qr_code_creation_form` | Read-only | Show an interactive form for creating a QR code |
 | `list_qr_codes` | Read-only | List QR codes and/or Pages in the account |
 | `retrieve_qr_code` | Read-only | Get details of a specific QR code |
-| `update_qr_code` | Destructive | Update an existing QR code |
+| `update_qr_code` | Destructive | Update an existing QR code: only the fields given change (partial update) |
 | `activate_qr_code` | Write | Activate a QR code |
 | `deactivate_qr_code` | Destructive | Deactivate a QR code |
 | `delete_qr_code` | Destructive | Permanently delete a QR code |
@@ -193,7 +193,7 @@ Add the following configuration to your IDE's MCP settings:
 |---|---|---|
 | `list_users` | Read-only | List all users in the account |
 | `get_user` | Read-only | Get details of a specific user |
-| `add_user` | Write | Invite a new user to the account by email |
+| `add_user` | Write | Invite a new user to the account by email, with their name and a role (`access_level`, a role id from `list_user_roles`) |
 | `remove_user` | Destructive | Remove a user from the account |
 | `list_user_roles` | Read-only | List all available user roles that can be assigned |
 | `create_custom_role` | Write | Create a custom role/access-level (requires a dedicated plan quota — a 403 means the plan doesn't include it) |
@@ -290,8 +290,27 @@ the protocol. The server is **dual-era**:
 
 **Authentication.** Send your Scanova API key (or an OAuth access token from Scanova's
 authorization server) in `Authorization` — `Bearer <key>` or the bare key — or in `X-API-Key`.
-Listing tools and UI resources needs no key; calling a tool without one returns
-`401` with a `WWW-Authenticate` challenge pointing at the protected-resource metadata.
+Tool definitions are public, like API docs: `initialize`, `tools/list`, `ping`, `server/discover`
+and the UI resources need no key, return the same generic catalogue to everyone and never reach the
+Scanova API. They're limited per client IP (`ANON_RATE_LIMIT_PER_MINUTE`, default 60; the client IP
+is taken from the `X-Forwarded-For` entries added by `TRUSTED_PROXY_HOPS` proxies, default 2).
+Calling a tool, or any other method, without a key returns `401` with a `WWW-Authenticate`
+challenge pointing at the protected-resource metadata.
+
+**Language.** Send the customer's language as a standard `Accept-Language` header on the MCP HTTP
+request (for example `Accept-Language: de` or `fr-FR, fr;q=0.9`); every Scanova API call made for
+that tool call forwards it, so the API's validation messages come back in that language. Values are
+checked (language tags with optional `;q=`, at most 200 characters and 10 tags; anything else is
+dropped). Without the header no `Accept-Language` is sent and the API answers in its default (English).
+
+**App links.** Links to the Scanova web app in tool replies (page builder, AI Studio, "create it in the
+app") use `APP_BASE_URL`. Unset, it follows `API_BASE_URL` (`api.qa.scanova.io` → `https://app.qa.scanova.io`),
+so a QA server never links to production; `deploy/qa/qa.env` sets it explicitly.
+
+**Code counts.** `get_account_stats` (`qr_code_counts`), `list_qr_codes` (`count`) and
+`get_analytics_overview` (`all_time.count_total_qr_codes`) count QR codes the way the app's QR Codes list
+does: every code, drafts included, with `drafts` and `published` beside the total. `total_qr_count` from
+`get_account_stats` stays the plan-quota count (no drafts, no GS1 codes).
 
 Tool failures (for example a Scanova API error) come back as tool results with `isError: true`,
 so the assistant can read and explain them.

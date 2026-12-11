@@ -1,13 +1,17 @@
 """Route MCP tool calls to Scanova API functions."""
 
 import json
+from datetime import date, timedelta
 
 import docs_client
+from api_response import REQUIRED, field_error, missing_fields
+from config import APP_BASE_URL
 from design import DESIGN_OPTIONS, apply_design, build_pattern_info, extract_design_args
 from design_checks import check_design, data_uri, render, summary, verify_scans
 from domains import list_custom_domains
-from mcp_http.more_tools import MORE_TOOLS
-from analytics import get_account_scan_breakdown, get_account_stats, get_qr_analytics
+from mcp_http.more_tools import ANALYTICS_DEFAULT_DAYS, MORE_TOOLS
+from mcp_http.schemas import UPDATE_QR_PARAMS_SCHEMA
+from analytics import draft_count, get_account_scan_breakdown, get_account_stats, get_qr_analytics
 from billing import get_current_plan
 from folders import (
     create_folder,
@@ -152,7 +156,7 @@ def _set_qr_design_handler(arguments: dict, api_key: str) -> dict:
     """
     qrid = arguments.get("qrid")
     if not qrid:
-        return {"error": "qrid is required"}
+        return field_error("qrid", REQUIRED)
     pattern_info, content, error = _merged_design(arguments, api_key)
     if error:
         return error
@@ -184,7 +188,8 @@ def _create_form_handler(arguments: dict, api_key: str) -> dict:
             thank_you=arguments.get("thank_you"),
         )
         if err:
-            return {"error": err}
+            # build_form_blocks' messages are about the title or one of the questions.
+            return field_error("title" if err.startswith("title") else "questions", err)
     return create_form(
         name=arguments.get("name"),
         data=data,
@@ -230,7 +235,7 @@ def _create_qr_code_handler(arguments: dict, api_key: str) -> dict:
         return {
             "error": (
                 "This QR code category needs to be created via the Scanova application — "
-                "visit https://app.scanova.io to create it there."
+                f"visit {APP_BASE_URL} to create it there."
             ),
             "attempted_params": params,
         }
@@ -274,6 +279,27 @@ def _list_qr_params(arguments: dict) -> dict | None:
     return qr_params or None
 
 
+def _list_qr_codes_handler(arguments: dict, api_key: str):
+    """A page of the list; its `count` includes drafts, as the app's QR Codes list does, and `drafts` says how many
+    of the matching codes are drafts (analytics.QR_COUNT_RULE)."""
+    params = _list_qr_params(arguments)
+    out = list_qr_codes(params, api_key=api_key)
+    if isinstance(out, dict) and isinstance(out.get("count"), int):
+        filters = {k: v for k, v in (params or {}).items() if k not in ("page", "page_size")}
+        drafts = draft_count(api_key, filters)
+        if drafts is not None:
+            out = {**out, "drafts": drafts, "published": out["count"] - drafts}
+    return out
+
+
+def _update_qr_fields(arguments: dict) -> dict:
+    """The fields update_qr_code changes: `params`, plus any of them given next to qrid instead (a confirm card
+    sends {"qrid", "name"}). A field inside `params` wins."""
+    top = {k: v for k, v in arguments.items() if k in UPDATE_QR_PARAMS_SCHEMA["properties"]}
+    params = arguments.get("params")
+    return {**top, **(params if isinstance(params, dict) else {})}
+
+
 def _list_tags_params(arguments: dict) -> dict:
     params = {}
     if arguments.get("name"):
@@ -283,6 +309,23 @@ def _list_tags_params(arguments: dict) -> dict:
     if arguments.get("page_size"):
         params["page_size"] = arguments["page_size"]
     return params
+
+
+def _analytics_period(arguments: dict, today: date | None = None) -> dict:
+    """from_date/to_date for an analytics call: as given, or the last 30 days (to_date today) for a missing one.
+
+    Only a missing date is filled in (a call without them used to fail outright); a given date is never moved, so a
+    period the API refuses comes back with its own message.
+    """
+    to_date = arguments.get("to_date") or (today or date.today()).isoformat()
+    from_date = arguments.get("from_date")
+    if not from_date:
+        try:
+            end = date.fromisoformat(to_date)
+        except ValueError:
+            end = today or date.today()  # the API reports the bad to_date itself
+        from_date = (end - timedelta(days=ANALYTICS_DEFAULT_DAYS - 1)).isoformat()
+    return {"from_date": from_date, "to_date": to_date}
 
 
 # Dispatch table: tool_name -> callable(arguments, api_key) -> result
@@ -317,9 +360,9 @@ _DISPATCH = {
     # ------------------------------------------------------------------ #
     # QR Code Lifecycle & Retrieval
     # ------------------------------------------------------------------ #
-    "list_qr_codes": lambda a, k: list_qr_codes(_list_qr_params(a), api_key=k),
+    "list_qr_codes": lambda a, k: _list_qr_codes_handler(a, k),
     "retrieve_qr_code": lambda a, k: retrieve_qr_code(a.get("qrid"), api_key=k),
-    "update_qr_code": lambda a, k: update_qr_code(a.get("qrid"), a.get("params"), api_key=k),
+    "update_qr_code": lambda a, k: update_qr_code(a.get("qrid"), _update_qr_fields(a), api_key=k),
     "activate_qr_code": lambda a, k: activate_qr_code(a.get("qrid"), api_key=k),
     "deactivate_qr_code": lambda a, k: deactivate_qr_code(a.get("qrid"), api_key=k),
     "delete_qr_code": lambda a, k: delete_qr_code(a.get("qrid"), api_key=k),
@@ -402,19 +445,17 @@ _DISPATCH = {
     "get_account_stats": lambda a, k: get_account_stats(
         fields=a.get("fields"), api_key=k
     ),
-    "get_qr_analytics": lambda a, k: get_qr_analytics(
+    "get_qr_analytics": lambda a, k: missing_fields(a, "filter_by", "q", "types") or get_qr_analytics(
         filter_by=a["filter_by"],
         q=a["q"],
         types=a["types"],
-        from_date=a["from_date"],
-        to_date=a["to_date"],
+        **_analytics_period(a),
         exclude_bot_scan=a.get("exclude_bot_scan", False),
         api_key=k,
     ),
-    "get_account_scan_breakdown": lambda a, k: get_account_scan_breakdown(
+    "get_account_scan_breakdown": lambda a, k: missing_fields(a, "types") or get_account_scan_breakdown(
         types=a["types"],
-        from_date=a["from_date"],
-        to_date=a["to_date"],
+        **_analytics_period(a),
         exclude_bot_scan=a.get("exclude_bot_scan", False),
         api_key=k,
     ),
@@ -430,7 +471,9 @@ _DISPATCH = {
     # ------------------------------------------------------------------ #
     "list_users": lambda a, k: list_users(api_key=k),
     "get_user": lambda a, k: get_user(user_id=a["user_id"], api_key=k),
-    "add_user": lambda a, k: add_user(email=a["email"], role=a["role"], api_key=k),
+    "add_user": lambda a, k: add_user(
+        email=a.get("email"), name=a.get("name"), access_level=a.get("access_level"), api_key=k
+    ),
     "remove_user": lambda a, k: remove_user(user_id=a["user_id"], api_key=k),
     "list_user_roles": lambda a, k: list_user_roles(api_key=k),
     "create_custom_role": lambda a, k: create_custom_role(

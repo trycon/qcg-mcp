@@ -126,20 +126,23 @@ def test_writes_are_never_read_only():
 # ── guards ─────────────────────────────────────────────────────────────────── #
 
 def test_ids_must_be_one_path_segment(api):
-    for tool, args in (
-        ("list_form_responses", {"form_id": "../qr"}),
-        ("update_qr_tags", {"qrid": "Qa/../../x", "tags": []}),
-        ("get_custom_domain", {"domain_id": "4?x=1"}),
-        ("update_form_notification", {"notification_id": "7/../8", "is_active": True}),
+    for tool, args, field in (
+        ("list_form_responses", {"form_id": "../qr"}, "form_id"),
+        ("update_qr_tags", {"qrid": "Qa/../../x", "tags": []}, "qrid"),
+        ("get_custom_domain", {"domain_id": "4?x=1"}, "domain_id"),
+        ("update_form_notification", {"notification_id": "7/../8", "is_active": True}, "notification_id"),
     ):
-        assert "isn't a valid id" in execute_tool(tool, args, KEY)["error"], tool
+        # Field-named, in the API's own (DRF) shape.
+        assert execute_tool(tool, args, KEY)["error"] == {field: ["Not a valid id."]}, tool
     assert api.calls == []
 
 
 def test_missing_required_arguments_call_nothing(api):
-    assert "form_id is required" in execute_tool("list_form_responses", {}, KEY)["error"]
-    assert "required" in execute_tool("create_gs1_recall", {"gtin": "09506000134352"}, KEY)["error"]
-    assert "Pass the ids" in execute_tool("create_analytics_report", {"scope": "qrcode", "start_date": "2026-09-01", "end_date": "2026-09-02", "report_type": "analytics"}, KEY)["error"]
+    assert execute_tool("list_form_responses", {}, KEY)["error"] == {"form_id": ["This field is required."]}
+    assert execute_tool("create_gs1_recall", {"gtin": "09506000134352"}, KEY)["error"] == {
+        "batch_lot_value": ["This field is required."], "message": ["This field is required."],
+    }
+    assert "Pass the ids" in execute_tool("create_analytics_report", {"scope": "qrcode", "start_date": "2026-09-01", "end_date": "2026-09-02", "report_type": "analytics"}, KEY)["error"]["ids"][0]
     assert api.calls == []
 
 
@@ -265,7 +268,7 @@ def test_attach_form_by_form_id_looks_up_its_numeric_id(monkeypatch):
     monkeypatch.setattr(qr_module.requests, "patch", lambda url, headers=None, json=None, timeout=None: calls.append(("PATCH", url, json)) or _Resp(body={"qrid": "Qa"}))
     execute_tool("attach_form_to_qr", {"qrid": "Qa", "form_id": "F1a2b"}, KEY)
     assert calls == [("GET", "https://api.scanova.io/forms/F1a2b/"), ("PATCH", "https://api.scanova.io/qr/Qa/", {"form": 42})]
-    assert "isn't a valid id" in execute_tool("attach_form_to_qr", {"qrid": "Qa", "form_id": "../x"}, KEY)["error"]
+    assert execute_tool("attach_form_to_qr", {"qrid": "Qa", "form_id": "../x"}, KEY)["error"] == {"form_id": ["Not a valid id."]}
 
 
 def test_the_api_host_is_api_scanova_io():

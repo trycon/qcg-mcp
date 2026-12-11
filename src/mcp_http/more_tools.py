@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Callable
 
+from analytics import QR_COUNT_RULE, qr_code_counts
+from api_response import INVALID_ID, field_error, missing_fields
 from scanova_api import scanova
 
 _ERROR = {"error": {"type": "string", "description": "Human-readable error message"}}
@@ -46,16 +48,37 @@ def _object(props: dict | None = None) -> dict:
 
 
 _PAGE = {"page": {"type": "integer", "minimum": 1, "description": "Page number (default 1)"}}
-_DATE = {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$"}
+_DATE = {"type": "string", "format": "date", "pattern": r"^\d{4}-\d{2}-\d{2}$"}
 
 
 def _date(desc: str) -> dict:
     return {**_DATE, "description": f"{desc} (YYYY-MM-DD)"}
 
 
+# qcg-backend's analytics limits (settings ANALYTICS_LIMIT_DURATION / ANALYTICS_LIMIT_QR_CODE_COUNT): past them
+# analytics/qr/ answers 400 "High Volume of data…". Assistants asked for 2000-01-01 → today and failed, so every
+# analytics tool says so up front. Dates the user gives are never changed here: the backend's message comes back.
+ANALYTICS_MAX_DAYS = 730
+ANALYTICS_MAX_QR_CODES = 200
+ANALYTICS_DEFAULT_DAYS = 30
+ANALYTICS_PERIOD_RULES = (
+    f"Dates are YYYY-MM-DD; from_date must not be after to_date and they can be at most {ANALYTICS_MAX_DAYS} days "
+    f"apart. When the user names no period, use the last {ANALYTICS_DEFAULT_DAYS} days."
+)
+ANALYTICS_LIMITS = (
+    f"{ANALYTICS_PERIOD_RULES} At most {ANALYTICS_MAX_QR_CODES} QR codes per call. For a longer period or more "
+    "QR codes, use create_analytics_report."
+)
+
+
+def analytics_date(desc: str) -> dict:
+    """A from/to date of an analytics period, with the backend's limits in its description."""
+    return {**_DATE, "description": f"{desc} (YYYY-MM-DD). At most {ANALYTICS_MAX_DAYS} days from the other end of the period."}
+
+
 def _missing(a: dict, *keys: str):
-    gone = [k for k in keys if a.get(k) in (None, "", [])]
-    return {"error": f"{', '.join(gone)} {'is' if len(gone) == 1 else 'are'} required"} if gone else None
+    # Field-named, as the API's own validation errors are: {"qrid": ["This field is required."]}.
+    return missing_fields(a, *keys)
 
 
 def _templates_slim(run: Callable[[dict, str], object]) -> Callable[[dict, str], object]:
@@ -111,7 +134,7 @@ def _path(template: str, a: dict):
             continue
         value = str(a.get(field, "")).strip()
         if not _SEGMENT.match(value):
-            return None, {"error": f"{field} isn't a valid id"}
+            return None, field_error(field, INVALID_ID)
         values[field] = value
     return template.format(**values), None
 
@@ -220,12 +243,26 @@ _OVERVIEW = ("all_time", "current_month", "last_months", "scan_dates")
 _REPORT_FORMATS = ["csv", "xlsx", "xls", "pdf"]
 
 
+def _analytics_overview(a: dict, k: str):
+    """analytics/overview/, with its code count by QR_COUNT_RULE. The API's all_time.count_total_qr_codes counts
+    dynamic codes only, so "how many codes" differed from get_account_stats and list_qr_codes (F5); it is kept as
+    count_dynamic_qr_codes, and count_total_qr_codes becomes the QR Codes list's count."""
+    out = scanova("GET", "analytics/overview/", k, params={"type": ",".join(a.get("sections") or _OVERVIEW)})
+    all_time = out.get("all_time") if isinstance(out, dict) and "error" not in out else None
+    if isinstance(all_time, dict):
+        counts = qr_code_counts(k)
+        if counts is not None:
+            all_time = {**all_time, "count_dynamic_qr_codes": all_time.get("count_total_qr_codes"), "count_total_qr_codes": counts["qr_codes"]}
+            out = {**out, "all_time": all_time, "qr_code_counts": counts}
+    return out
+
+
 def _create_analytics_report(a: dict, k: str):
     if err := _missing(a, "scope", "start_date", "end_date", "report_type"):
         return err
     ids = [str(i) for i in a.get("ids") or []]
     if not ids and not a.get("all"):
-        return {"error": "Pass the ids to report on, or all: true for every QR code in the scope."}
+        return field_error("ids", "Pass the ids to report on, or all: true for every QR code in the scope.")
     body = {
         "filter_type": a["scope"],
         "filter_data": _json_list(["all"] if a.get("all") else ids),
@@ -244,7 +281,7 @@ def _create_analytics_report(a: dict, k: str):
 
 
 TOP_DEFAULT_DAYS = 30
-TOP_MAX_DAYS = 730  # qcg-backend's ANALYTICS_LIMIT_DURATION
+TOP_MAX_DAYS = ANALYTICS_MAX_DAYS  # qcg-backend's ANALYTICS_LIMIT_DURATION
 TOP_DEFAULT_LIMIT = 10
 TOP_MAX_LIMIT = 50
 
@@ -265,7 +302,7 @@ def _top_qr_codes_by_scans(a: dict, k: str, today: date | None = None):
     else:
         days = int(TOP_DEFAULT_DAYS if a.get("days") is None else a["days"])
         if not 1 <= days <= TOP_MAX_DAYS:
-            return {"error": f"days must be between 1 and {TOP_MAX_DAYS}"}
+            return field_error("days", f"Must be between 1 and {TOP_MAX_DAYS}.")
         end_day = today or date.today()
         start, end = (end_day - timedelta(days=days - 1)).isoformat(), end_day.isoformat()
     limit = max(1, min(int(a.get("limit") or TOP_DEFAULT_LIMIT), TOP_MAX_LIMIT))
@@ -400,7 +437,7 @@ MORE_TOOLS: list[MoreTool] = [
         "list_trashed_qr_codes", "List deleted QR codes",
         "List QR codes in the trash (deleted but restorable), with when each was deleted and its scan count. Search by name; paged.",
         "QR codes", "qr/trash/",
-        _input({"search": {"type": "string", "description": "Search by name"}, "ordering": {"type": "string", "enum": ["-created", "created", "name", "-name"]}, **_PAGE}),
+        _input({"search": {"type": "string", "description": "Search by name"}, "ordering": {"type": "string", "enum": ["-created", "created", "name", "-name"], "description": "Sort order: newest first (-created), oldest first (created), or by name (name, -name)"}, **_PAGE}),
         _list_of({"qrid": {"type": "string"}, "name": {"type": "string"}, "deleted": {"type": "string"}, "scan_count": {"type": "integer"}}),
         _get("qr/trash/", lambda a: {"search": a.get("search"), "ordering": a.get("ordering"), "page": a.get("page")}),
     ),
@@ -451,22 +488,28 @@ MORE_TOOLS: list[MoreTool] = [
     # ── Analytics ──
     MoreTool(
         "get_analytics_overview", "Get the scan overview",
-        "The account's scan overview: all-time totals, this month, the last months, and scans by date.",
+        (
+            "The account's scan overview: all-time totals, this month, the last months, and scans by date. "
+            "With all_time, qr_code_counts and all_time.count_total_qr_codes give the number of QR codes. "
+            + QR_COUNT_RULE
+            + " all_time.count_dynamic_qr_codes is the dynamic codes alone."
+        ),
         "Analytics", "analytics/overview/",
         _input({"sections": {"type": "array", "items": {"type": "string", "enum": list(_OVERVIEW)}, "description": "Which sections (default: all)"}}),
-        _object({"all_time": {}, "current_month": {}, "last_months": {}, "scan_dates": {}}),
-        _get("analytics/overview/", lambda a: {"type": ",".join(a.get("sections") or _OVERVIEW)}),
+        _object({"all_time": {}, "current_month": {}, "last_months": {}, "scan_dates": {}, "qr_code_counts": {"type": "object"}}),
+        _analytics_overview,
     ),
     MoreTool(
         "top_qr_codes_by_scans", "Top QR codes by scans", (
             "The account's QR codes with the most scans in a period, most first: each one's qrid, name, scans and "
             "category, plus the period's total. Use it for \"which of my QR codes got the most scans\" — it covers "
-            "every QR code in the account in one call. Default: the last 30 days, top 10."
+            "every QR code in the account in one call. Default: the last 30 days, top 10. "
+            f"{ANALYTICS_PERIOD_RULES} For a longer period, use create_analytics_report."
         ), "Analytics", "analytics/qr/",
         _input({
             "days": {"type": "integer", "minimum": 1, "maximum": TOP_MAX_DAYS, "description": f"The last N days, today included (default {TOP_DEFAULT_DAYS})"},
-            "from_date": _date("Start of the period, instead of days"),
-            "to_date": _date("End of the period, instead of days"),
+            "from_date": analytics_date("Start of the period, instead of days; not after to_date"),
+            "to_date": analytics_date("End of the period, instead of days"),
             "limit": {"type": "integer", "minimum": 1, "maximum": TOP_MAX_LIMIT, "description": f"How many to return (default {TOP_DEFAULT_LIMIT})"},
             "exclude_bot_scan": {"type": "boolean", "description": "Leave out scans from bots"},
         }),
@@ -491,13 +534,16 @@ MORE_TOOLS: list[MoreTool] = [
     MoreTool(
         "create_analytics_report", "Generate an analytics report", (
             "Generate a scan-analytics report for some QR codes, tags or folders over a date range. It's built in the "
-            "background and emailed to the person who asked; list_analytics_reports shows its status and link."
+            "background and emailed to the person who asked; list_analytics_reports shows its status and link. "
+            f"Use it for periods longer than {ANALYTICS_MAX_DAYS} days or more than {ANALYTICS_MAX_QR_CODES} QR codes, "
+            "which get_qr_analytics refuses. Dates are YYYY-MM-DD and start_date must not be after end_date; when the "
+            f"user names no period, use the last {ANALYTICS_DEFAULT_DAYS} days."
         ), "Analytics", "analytics/report/",
         _input({
             "scope": {"type": "string", "enum": ["qrcode", "tag", "folder"], "description": "What `ids` are: QR codes (qrids), tags or folders"},
             "ids": {"type": "array", "items": {"type": ["string", "integer"]}, "maxItems": 500, "description": "The QR codes, tags or folders to report on"},
             "all": {"type": "boolean", "description": "Every QR code, instead of `ids`"},
-            "start_date": _date("Start of the period"),
+            "start_date": _date("Start of the period; not after end_date"),
             "end_date": _date("End of the period"),
             "report_type": {"type": "string", "enum": ["analytics", "scan_data", "both"], "description": "Summary analytics, raw scan data, or both"},
             "analytics_format": {"type": "string", "enum": _REPORT_FORMATS, "description": "File format for the analytics part (default pdf)"},
@@ -525,7 +571,7 @@ MORE_TOOLS: list[MoreTool] = [
         "list_payments", "List payments",
         "The account's payment history: amount, date and status of each payment.",
         "Account & billing", "payment/",
-        _input({"ordering": {"type": "string", "enum": ["-sale_date", "sale_date", "-amount", "amount"]}, **_PAGE}),
+        _input({"ordering": {"type": "string", "enum": ["-sale_date", "sale_date", "-amount", "amount"], "description": "Sort order: newest first (-sale_date), oldest first (sale_date), or by amount (-amount largest first)"}, **_PAGE}),
         _list_of(), _get("payment/", lambda a: {"ordering": a.get("ordering"), "page": a.get("page")}),
     ),
     MoreTool(
@@ -554,8 +600,8 @@ MORE_TOOLS: list[MoreTool] = [
         _input({
             "event_types": {"type": "array", "items": {"type": "string"}, "description": "Only these event types"},
             "actor_user": {"type": "integer", "description": "Only this team member's actions (user id)"},
-            "occurred_from": _date("From"),
-            "occurred_till": _date("Until"),
+            "occurred_from": _date("Only activity on or after this date"),
+            "occurred_till": _date("Only activity on or before this date"),
             "search": {"type": "string", "description": "Search by what was changed"},
             **_PAGE,
         }),
@@ -569,7 +615,7 @@ MORE_TOOLS: list[MoreTool] = [
     MoreTool(
         "get_activity_summary", "Get the activity summary",
         "Counts of the account's activity over a period, for a quick picture of who did what.",
-        "Team", "user-logs/activity-summary/", _input({"from": _date("From"), "to": _date("To")}), _object(),
+        "Team", "user-logs/activity-summary/", _input({"from": _date("Start of the period"), "to": _date("End of the period")}), _object(),
         _get("user-logs/activity-summary/", lambda a: {"from": a.get("from"), "to": a.get("to")}),
     ),
     # ── Workspace resources ──
@@ -597,7 +643,7 @@ MORE_TOOLS: list[MoreTool] = [
         "List files in the account's media library (images, PDFs, videos…), e.g. to pick a logo or a document for a QR code. Filter by type or whether it's in use.",
         "Media", "media/",
         _input({
-            "file_type": {"type": "string", "description": "e.g. image, pdf, video, audio"},
+            "file_type": {"type": "string", "description": "Only files of this kind, e.g. image, pdf, video, audio"},
             "in_use": {"type": "boolean", "description": "Only files used (or not used) by a QR code"},
             "search": {"type": "string", "description": "Search by file name"},
             **_PAGE,
@@ -612,7 +658,7 @@ MORE_TOOLS: list[MoreTool] = [
     MoreTool(
         "list_webhooks", "List webhooks",
         "List the account's webhooks: where each sends events, for which forms or QR codes, and whether it's on.",
-        "Integrations", "webhook/", _input({"search": {"type": "string"}, **_PAGE}), _list_of(),
+        "Integrations", "webhook/", _input({"search": {"type": "string", "description": "Search webhooks by name or URL"}, **_PAGE}), _list_of(),
         _get("webhook/", lambda a: {"search": a.get("search"), "page": a.get("page")}),
     ),
     MoreTool(
@@ -634,8 +680,8 @@ MORE_TOOLS: list[MoreTool] = [
         "Landing pages", "page-template/",
         _input({
             "mine": {"type": "boolean", "description": "Only the account's own saved templates"},
-            "category": {"type": "string", "description": "Template category"},
-            "search": {"type": "string"},
+            "category": {"type": "string", "description": "Only templates in this category"},
+            "search": {"type": "string", "description": "Search templates by name"},
             **_PAGE,
         }),
         _list_of(), _templates_slim(_get("page-template/", lambda a: {"mine": "true" if a.get("mine") else None, "category": a.get("category"), "search": a.get("search"), "page": a.get("page")})),

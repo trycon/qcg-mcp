@@ -29,6 +29,8 @@ RAW_RESPONSES = {
     "success_flag": {"success": True, "message": "Deleted"},
     "docs_result": {"ok": True, "result": "text", "truncated": True, "note": "narrow it down"},
     "error_string": {"error": "name is required"},
+    "field_error": {"error": {"name": ["This field is required."]}, "status_code": 400},
+    "page_past_the_end": {"error": {"detail": "Invalid page."}, "status_code": 404},
     "error_object": {"error": {"detail": "Not found."}, "status_code": 404},
     "drf_validation": {"name": ["This field is required."]},
     "jsonrpc_result": {"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": json.dumps(QR)}]}},
@@ -53,6 +55,8 @@ def test_every_tool_has_an_output_schema():
 def test_structured_content_matches_output_schema(tool, shape):
     if shape == "bare_list" and not _is_list_tool(tool):
         pytest.skip("single-object tools don't return bare lists")
+    if shape == "page_past_the_end" and "page" not in tool["inputSchema"].get("properties", {}):
+        pytest.skip("only list tools page")
     envelope = attach_ui_metadata(tool["name"], normalize(RAW_RESPONSES[shape], tool["name"]))["envelope"]
     jsonschema.Draft202012Validator(tool["outputSchema"]).validate(envelope)
 

@@ -2,7 +2,7 @@ import json
 
 import requests
 from config import SCANOVA_BASE_URL
-from api_response import api_result
+from api_response import REQUIRED, api_result, field_error
 
 _BASE = SCANOVA_BASE_URL.rstrip("/")
 
@@ -87,11 +87,11 @@ def create_form(name: str, data=None, qr_id: str = None, theme_id: int = None,
     if not api_key:
         return _auth_error()
     if not name:
-        return {"error": "name is required"}
+        return field_error("name", REQUIRED)
     if not data:
-        return {"error": "data is required"}
+        return field_error("data", REQUIRED)
     if isinstance(data, dict):
-        return {"error": "data is a list of form blocks, e.g. [{\"type\": \"form_details\", \"data\": {...}}] — or pass title and questions instead."}
+        return field_error("data", "data is a list of form blocks, e.g. [{\"type\": \"form_details\", \"data\": {...}}] — or pass title and questions instead.")
     body = {"name": name, "data": data if isinstance(data, str) else json.dumps(data)}
     if qr_id is not None:
         body["qr_id"] = qr_id
@@ -111,7 +111,7 @@ def retrieve_form(form_id: str, api_key: str = None) -> dict:
     if not api_key:
         return _auth_error()
     if not form_id:
-        return {"error": "form_id is required"}
+        return field_error("form_id", REQUIRED)
     try:
         resp = requests.get(f"{_BASE}/forms/{form_id}/", headers=_headers(api_key))
         return api_result(resp)
@@ -124,7 +124,7 @@ def update_form(form_id: str, name: str = None, is_active: bool = None, api_key:
     if not api_key:
         return _auth_error()
     if not form_id:
-        return {"error": "form_id is required"}
+        return field_error("form_id", REQUIRED)
     body = {}
     if name is not None:
         body["name"] = name
@@ -144,7 +144,7 @@ def delete_form(form_id: str, api_key: str = None) -> dict:
     if not api_key:
         return _auth_error()
     if not form_id:
-        return {"error": "form_id is required"}
+        return field_error("form_id", REQUIRED)
     try:
         resp = requests.delete(f"{_BASE}/forms/{form_id}/", headers=_headers(api_key))
         if resp.status_code == 204:

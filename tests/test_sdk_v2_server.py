@@ -27,11 +27,24 @@ def _modern_call(name, headers=None, arguments=None):
 _REWORKED = ("annotations", "outputSchema")
 
 
+def _without_wording(node):
+    """A schema without its descriptions: they're re-worded freely (tests/test_tool_descriptions.py
+    keeps every one present), while types, enums and required fields must not change. Only string
+    descriptions go; a property that happens to be named "description" is a dict and stays."""
+    if isinstance(node, dict):
+        return {k: _without_wording(v) for k, v in node.items() if not (k == "description" and isinstance(v, str))}
+    if isinstance(node, list):
+        return [_without_wording(v) for v in node]
+    return node
+
+
 def _without_annotations(tools):
     # The toolset tag (toolsets.py) is new in every descriptor's _meta; the UI part must not change.
+    # Titles and input descriptions are wording, not behaviour.
     out = []
     for t in tools:
-        t = {k: v for k, v in t.items() if k not in _REWORKED}
+        t = {k: v for k, v in t.items() if k not in _REWORKED and k != "title"}
+        t["inputSchema"] = _without_wording(t["inputSchema"])
         meta = {k: v for k, v in t.get("_meta", {}).items() if k != TOOLSET_META_KEY}
         t.pop("_meta", None)
         out.append({**t, **({"_meta": meta} if meta else {})})
@@ -53,7 +66,14 @@ _NEW_PARAMS = {"update_qr_code": {"high_accuracy_geo_fencing_config"}}
 # attach_form_to_qr's form_id also accepts the string form_id now (it only
 # took the numeric id, while every other tool's form_id is the string one).
 # download_qr_code offers the formats the API always accepted (svg, eps), not just png/jpg/pdf.
-_REWRITTEN = {"create_form", "attach_form_to_qr", "download_qr_code"}
+# add_user sends what the API requires (email, name, access_level) instead of {email, role}, which always failed.
+# get_qr_analytics' dates are `format: date`, optional (the last 30 days), and q has the API's 200-code cap.
+# update_qr_code is a partial update needing only qrid (F10); list_qr_codes and get_account_stats give the code
+# counts by one rule, with drafts beside them, in their descriptions and output (F5, analytics.QR_COUNT_RULE).
+_REWRITTEN = {
+    "create_form", "attach_form_to_qr", "download_qr_code", "add_user", "get_qr_analytics",
+    "update_qr_code", "list_qr_codes", "get_account_stats",
+}
 # Re-described only: get_qr_analytics points at top_qr_codes_by_scans for ranking the whole account.
 _REDESCRIBED = {"get_qr_analytics"}
 

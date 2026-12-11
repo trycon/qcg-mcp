@@ -28,10 +28,13 @@ from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT7
 
 import page_blocks
+from api_response import INVALID_ID, field_error
+from config import APP_BASE_URL
 from mcp_http.more_tools import _SEGMENT, MoreTool, _input, _missing, _object
 from scanova_api import NO_KEY, scanova, scanova_upload
 
-BUILDER_URL = "https://app.scanova.io/qr/{qrid}/landing"
+# The environment's own app (config.APP_BASE_URL): QA links to the QA builder, not production's.
+BUILDER_URL = APP_BASE_URL + "/qr/{qrid}/landing"
 MAX_CHANGES = 40
 # What the builder shows for an unnamed page.
 DEFAULT_NAME = "Landing Page"
@@ -52,7 +55,7 @@ def _tool(*required: str, ids: tuple = ()):
                 return err
             for field in ids:
                 if a.get(field) not in (None, "") and not _id_ok(a[field]):
-                    return {"error": f"{field} isn't a valid id"}
+                    return field_error(field, INVALID_ID)
             return fn(a, api_key)
         return run
     return wrap
@@ -541,7 +544,7 @@ PAGE_CATEGORIES = ["dynamicText", "event", "wedding", "restaurant", "businessCar
 def create_page(a: dict, api_key: str):
     category = a.get("category") or "dynamicText"
     if category not in PAGE_CATEGORIES:
-        return {"error": f"category must be one of {', '.join(PAGE_CATEGORIES)} (dynamicText is a general page)."}
+        return field_error("category", f"Must be one of {', '.join(PAGE_CATEGORIES)} (dynamicText is a general page).")
     theme_id, theme_config, overrides, page_blocks = None, None, {}, []
     if a.get("template"):
         theme_id, theme_config, overrides, page_blocks, err = _template(a["template"], api_key)
@@ -597,7 +600,7 @@ def create_page(a: dict, api_key: str):
 def edit_page(a: dict, api_key: str):
     changes = a["changes"]
     if not isinstance(changes, list) or len(changes) > MAX_CHANGES:
-        return {"error": f"changes must be a list of at most {MAX_CHANGES} changes."}
+        return field_error("changes", f"Must be a list of at most {MAX_CHANGES} changes.")
     qr, env, err = _get_page(a["qrid"], api_key)
     if err:
         return {"error": err}
@@ -717,7 +720,7 @@ def get_page_block(a: dict, api_key: str):
     wanted = a.get("types") if isinstance(a.get("types"), list) else [a.get("type")] if a.get("type") else []
     wanted = [t for t in dict.fromkeys(str(t) for t in wanted if t)][:MAX_BLOCK_TYPES]
     if not wanted:
-        return {"error": "type (or types) is required"}
+        return field_error("type", "This field is required (or pass types).")
     found = [info for info in map(_block_info, wanted) if info]
     unknown = [t for t in wanted if not blocks().get(t)]
     if not found:
@@ -774,18 +777,20 @@ _DATA = {"type": "object", "description": "The block's data — the fields get_p
 _CHANGE = {
     "type": "object",
     "properties": {
-        "op": {"type": "string", "enum": ["add", "update", "replace", "remove", "move", "theme", "theme_values", "template", "rename", "seo"]},
+        "op": {"type": "string", "enum": ["add", "update", "replace", "remove", "move", "theme", "theme_values", "template", "rename", "seo"], "description": "What to do: add, update (merge data), replace (rewrite data), remove or move a block; theme, theme_values or template to change the look; rename the page; seo to set its search/sharing title and description"},
         "type": {"type": "string", "description": "add: the block type"},
         "data": _DATA,
         "block": _BLOCK_REF,
         "after": _BLOCK_REF, "before": _BLOCK_REF,
-        "position": {"type": "integer", "minimum": 1},
+        "position": {"type": "integer", "minimum": 1, "description": "add/move: where the block goes, 1 = first (instead of after/before; default: the end)"},
         "theme": {"type": ["string", "integer"], "description": "theme: a theme id or slug"},
         "keep_values": {"type": "boolean", "description": "theme: keep the page's own theme values (default false)"},
         "values": {"type": "object", "description": "theme_values: the theme values to change, nested like the theme's config (color.accent, radius.button, typography.title.fontFamily…); null removes one"},
         "template": {"type": "string", "description": "template: the template's slug"},
         "keep_content": {"type": "boolean", "description": "template: true (default) takes only its look; false replaces the blocks too"},
-        "name": {"type": "string"}, "title": {"type": "string"}, "description": {"type": "string"},
+        "name": {"type": "string", "description": "rename: the page's new name"},
+        "title": {"type": "string", "description": "seo: the title search engines and link previews show"},
+        "description": {"type": "string", "description": "seo: the description search engines and link previews show"},
     },
     "required": ["op"],
 }
@@ -826,7 +831,7 @@ def upload_media(a: dict, k: str):
     try:
         data = base64.b64decode(str(a["content_base64"]), validate=True)
     except (ValueError, TypeError):
-        return {"error": "content_base64 isn't valid base64"}
+        return field_error("content_base64", "Not valid base64.")
     if not data:
         return {"error": "The file is empty"}
     if len(data) > MAX_UPLOAD_BYTES:
@@ -855,7 +860,7 @@ PAGE_TOOLS: list[MoreTool] = [
         "Block types' fields, defaults and data schema — what to put in `data` when adding or changing them. Ask for every type you need at once with `types`.",
         "Landing pages", "(local)",
         _input({
-            "type": {"type": "string", "description": "One block type"},
+            "type": {"type": "string", "description": "One block type (from list_page_blocks)"},
             "types": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_BLOCK_TYPES, "description": "Several block types at once"},
         }), _object(), get_page_block,
     ),
@@ -867,12 +872,12 @@ PAGE_TOOLS: list[MoreTool] = [
     MoreTool(
         "get_page_theme", "Get a page theme",
         "One theme's full values (colours, fonts, corner radius, shadows, spacing, background) — what theme values a page can change.",
-        "Landing pages", "theme/{theme}/", _input({"theme": {"type": ["string", "integer"], "description": "Theme id or slug"}}, ("theme",)), _object(), get_page_theme,
+        "Landing pages", "theme/{theme}/", _input({"theme": {"type": ["string", "integer"], "description": "Which theme: its id or slug (from list_page_themes)"}}, ("theme",)), _object(), get_page_theme,
     ),
     MoreTool(
         "get_page_template", "Get a page template",
         "One landing page template's theme and blocks.",
-        "Landing pages", "page-template/{template}/", _input({"template": {"type": "string", "description": "Template slug"}}, ("template",)), _object(), get_page_template,
+        "Landing pages", "page-template/{template}/", _input({"template": {"type": "string", "description": "Which template: its slug (from list_page_templates)"}}, ("template",)), _object(), get_page_template,
     ),
     MoreTool(
         "get_page", "Get a landing page",
@@ -886,13 +891,13 @@ PAGE_TOOLS: list[MoreTool] = [
         "Create a QR code with a landing page, as a draft (nothing is live until publish_page). Start from a template, or give the blocks; optionally a theme and theme values. Returns the outline, a preview link and a link to open it in the page builder.",
         "Landing pages", "qr/",
         _input({
-            "name": {"type": "string"},
+            "name": {"type": "string", "description": "The page's name in the account's list"},
             "category": {"type": "string", "enum": PAGE_CATEGORIES, "description": "dynamicText (default) is a general page; others unlock their own blocks (e.g. RSVP on event/wedding, menu on restaurant)"},
             "template": {"type": "string", "description": "A template slug to start from"},
-            "blocks": {"type": "array", "items": {"type": "object", "properties": {"type": {"type": "string"}, "data": _DATA}, "required": ["type"]}},
-            "theme": {"type": ["string", "integer"], "description": "Theme id or slug"},
+            "blocks": {"type": "array", "description": "The page's blocks in order, instead of a template", "items": {"type": "object", "properties": {"type": {"type": "string", "description": "The block type (from list_page_blocks)"}, "data": _DATA}, "required": ["type"]}},
+            "theme": {"type": ["string", "integer"], "description": "Which theme: its id or slug (from list_page_themes)"},
             "theme_values": {"type": "object", "description": "Theme values to change, nested like the theme's config"},
-            "custom_domain_id": {"type": "integer"},
+            "custom_domain_id": {"type": "integer", "description": "A custom domain for the page's link, by its id (from list_custom_domains)"},
         }),
         _PAGE_OUT, create_page,
     ),
@@ -900,7 +905,7 @@ PAGE_TOOLS: list[MoreTool] = [
         "edit_page", "Change a landing page",
         "Change a landing page's draft in one go: add, change, rewrite, remove or move blocks; switch theme; change theme values; take a template's look (or its whole layout); rename; set search/sharing details. All changes apply or none do. The live page doesn't change until publish_page.",
         "Landing pages", "qr/{qrid}/",
-        _input({"qrid": _QRID, "changes": {"type": "array", "items": _CHANGE, "maxItems": MAX_CHANGES}}, ("qrid", "changes")),
+        _input({"qrid": _QRID, "changes": {"type": "array", "items": _CHANGE, "maxItems": MAX_CHANGES, "description": "The changes, applied in order; if one fails, none are made"}}, ("qrid", "changes")),
         _PAGE_OUT, edit_page,
     ),
     MoreTool(
@@ -914,7 +919,7 @@ PAGE_TOOLS: list[MoreTool] = [
         "publish_page", "Publish a landing page",
         "Make the page's draft live: everyone scanning the QR code sees it from now on.",
         "Landing pages", "qr/{qrid}/",
-        _input({"qrid": _QRID, "custom_domain_id": {"type": "integer", "description": "Publish on this custom domain"}}, ("qrid",)),
+        _input({"qrid": _QRID, "custom_domain_id": {"type": "integer", "description": "Publish on this custom domain, by its id (from list_custom_domains)"}}, ("qrid",)),
         _object({"page_url": {"type": ["string", "null"]}}), publish_page,
     ),
 ]
@@ -927,7 +932,7 @@ PAGE_TOOLS.append(
         _input({
             "file_name": {"type": "string", "maxLength": 200, "description": "The file's name, e.g. hero.jpg"},
             "content_base64": {"type": "string", "description": "The file's bytes, base64"},
-            "mime_type": {"type": "string", "enum": list(_UPLOAD_TYPES), "description": "Its type (default: from the name)"},
+            "mime_type": {"type": "string", "enum": list(_UPLOAD_TYPES), "description": "The file's type, e.g. image/png (default: worked out from the file name)"},
         }, ("file_name", "content_base64")),
         _object({"id": {"type": "integer"}, "file": {"type": "string"}, "file_name": {"type": "string"}, "mime_type": {"type": "string"}, "file_type": {"type": "string"}, "size": {"type": "integer"}}),
         upload_media,

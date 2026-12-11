@@ -14,10 +14,13 @@ Studio like any other: the version history is there to refine from, and Scanova 
 
 import json
 
+from api_response import INVALID_ID, REQUIRED, field_error
+from config import APP_BASE_URL
 from mcp_http.more_tools import _SEGMENT, MoreTool, _input, _missing, _object
 from scanova_api import NO_KEY, scanova
 
-STUDIO_URL = "https://app.scanova.io/qr/{qrid}/ai"
+# The environment's own app (config.APP_BASE_URL), like the page builder's link.
+STUDIO_URL = APP_BASE_URL + "/qr/{qrid}/ai"
 AI_CATEGORY = "ai"
 QUOTA = "AI_QR_TOKENS"
 MAX_HTML_CHARS = 1_000_000
@@ -88,7 +91,7 @@ def get_ai_page(a: dict, api_key: str):
         return err
     qrid = str(a["qrid"]).strip()
     if not _SEGMENT.match(qrid):
-        return {"error": "qrid isn't a valid id"}
+        return field_error("qrid", INVALID_ID)
     qr = scanova("GET", f"qr/{qrid}/", api_key)
     if _failed(qr):
         return {"error": f"There's no QR code {qrid!r} in this account."}
@@ -138,12 +141,12 @@ def save_ai_page(a: dict, api_key: str):
         return err
     html, prompt = str(a["html"]), str(a["prompt"]).strip()[:MAX_PROMPT_CHARS]
     if not html.strip() or len(html) > MAX_HTML_CHARS:
-        return {"error": f"html must be a whole page, at most {MAX_HTML_CHARS:,} characters."}
+        return field_error("html", f"Must be a whole page, at most {MAX_HTML_CHARS:,} characters.")
     if not prompt:
-        return {"error": "prompt is required"}
+        return field_error("prompt", REQUIRED)
     qrid = str(a.get("qrid") or "").strip() or None
     if qrid and not _SEGMENT.match(qrid):
-        return {"error": "qrid isn't a valid id"}
+        return field_error("qrid", INVALID_ID)
     name = (str(a.get("name") or "").strip() or None)
     if qrid:
         qr = scanova("GET", f"qr/{qrid}/", api_key)
@@ -223,7 +226,13 @@ AI_PAGE_TOOLS: list[MoreTool] = [
             "generator": {
                 "type": "object",
                 "description": "What made it, for Scanova's usage records: provider, model_id, input_tokens, output_tokens, total_cost (USD)",
-                "properties": {"provider": {"type": "string"}, "model_id": {"type": "string"}, "input_tokens": {"type": "integer"}, "output_tokens": {"type": "integer"}, "total_cost": {"type": "number"}},
+                "properties": {
+                    "provider": {"type": "string", "description": "Who ran the model, e.g. anthropic"},
+                    "model_id": {"type": "string", "description": "The model that wrote the page"},
+                    "input_tokens": {"type": "integer", "description": "Tokens sent to the model"},
+                    "output_tokens": {"type": "integer", "description": "Tokens the model wrote"},
+                    "total_cost": {"type": "number", "description": "What generating it cost, in USD"},
+                },
             },
         }, ("html", "prompt")),
         _object({"qrid": {"type": "string"}, "name": {"type": "string"}, "studio_url": {"type": "string"}, "preview_url": {"type": "string"}, "version_number": {"type": ["integer", "null"]}}),

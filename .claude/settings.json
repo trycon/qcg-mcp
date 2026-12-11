@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "claude-team-kit": {
+      "source": {
+        "source": "github",
+        "repo": "trycon/claude-team-kit"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "team@claude-team-kit": true
+  }
+}

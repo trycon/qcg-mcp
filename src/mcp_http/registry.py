@@ -1,12 +1,14 @@
 """MCP tools/list definitions for the HTTP JSON-RPC endpoint."""
 
+from analytics import QR_COUNT_RULE
+
 from mcp_http.annotations import (
     annotations_for,
     DESTRUCTIVE_TOOL_ANNOTATIONS_JSON,
     READ_ONLY_TOOL_ANNOTATIONS_JSON,
     WRITE_TOOL_ANNOTATIONS_JSON,
 )
-from mcp_http.more_tools import MORE_TOOLS
+from mcp_http.more_tools import ANALYTICS_LIMITS, MORE_TOOLS
 from mcp_http.output_schemas import TOOL_OUTPUT_SCHEMAS, tool_output_schema
 from mcp_http.toolsets import TOOLSET_META_KEY, toolset_for
 from mcp_http.ui_response import tool_descriptor_meta
@@ -89,14 +91,14 @@ def list_mcp_tools():
         # ------------------------------------------------------------------ #
         _tool(
             "probe_docs_mcp",
-            "Probe Scanova docs MCP",
+            "Check the help docs connection",
             "Check connectivity to the Scanova docs MCP server and list its available tools",
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             {"type": "object", "properties": {}},
         ),
         _tool(
             "query_docs",
-            "Query Scanova API documentation",
+            "Search Scanova's documentation",
             (
                 "Bridge to the live Scanova docs MCP server. "
                 "mode='search' runs a semantic search across all docs. "
@@ -119,7 +121,7 @@ def list_mcp_tools():
         ),
         _tool(
             "get_qr_category_fields",
-            "Get QR category field reference",
+            "Get a QR category's fields",
             (
                 "Return the required/optional `info` JSON field reference for a QR code category "
                 "(or all categories if none is given) — static reference data, no API call. "
@@ -131,7 +133,7 @@ def list_mcp_tools():
         ),
         _tool(
             "validate_qr_info",
-            "Validate QR code info payload",
+            "Check a QR code's content",
             (
                 "Validate a category + info JSON payload before calling create_qr_code or update_qr_code — "
                 "catches malformed JSON, missing required fields, and invalid URLs/emails ahead of time. "
@@ -225,7 +227,8 @@ def list_mcp_tools():
             (
                 "List QR codes and/or Pages in the account. By default returns all items (QR codes + Pages combined). "
                 "Use is_page=false to list only QR Codes, or is_page=true to list only Pages. "
-                "Use the count field from the response for accurate totals — do not infer counts from page size alone."
+                "Use the count field from the response for accurate totals — do not infer counts from page size alone. "
+                + QR_COUNT_RULE
             ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             LIST_QR_CODES_INPUT_SCHEMA,
@@ -240,12 +243,15 @@ def list_mcp_tools():
         _tool(
             "update_qr_code",
             "Update QR code",
-            "Update an existing QR code",
+            (
+                "Update an existing QR code: only the fields given change, everything else stays as it is "
+                "(e.g. to rename, give qrid and params.name)."
+            ),
             WRITE_TOOL_ANNOTATIONS_JSON,
             {
                 "type": "object",
                 "properties": {"qrid": QRID_SCHEMA, "params": UPDATE_QR_PARAMS_SCHEMA},
-                "required": ["qrid", "params"],
+                "required": ["qrid"],
             },
         ),
         _tool(
@@ -333,7 +339,7 @@ def list_mcp_tools():
         ),
         _tool(
             "unassign_qr_codes_from_folder",
-            "Unassign QR codes from folder",
+            "Take QR codes out of a folder",
             "Remove multiple QR codes from a folder (moves them to uncategorized)",
             WRITE_TOOL_ANNOTATIONS_JSON,
             UNASSIGN_QR_FROM_FOLDER_SCHEMA,
@@ -467,7 +473,12 @@ def list_mcp_tools():
         _tool(
             "get_account_stats",
             "Get account statistics",
-            "Retrieve account-level usage counters (total QR codes, scans, users, etc.)",
+            (
+                "Retrieve account-level usage counters (total QR codes, scans, users, etc.). For how many QR codes "
+                "the account has, quote qr_code_counts. " + QR_COUNT_RULE + " total_qr_count, static_qr_count and "
+                "dynamic_qr_count are the plan-quota counts: they leave out drafts and GS1 codes, so use them only "
+                "for plan limits."
+            ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             ACCOUNT_STATS_SCHEMA,
         ),
@@ -476,7 +487,8 @@ def list_mcp_tools():
             "Get QR code analytics",
             (
                 "Retrieve the scan metrics of chosen QR codes (by qrid, tag or folder) broken down by device, "
-                "geography, date, etc. To rank the whole account's QR codes by scans, use top_qr_codes_by_scans."
+                "geography, date, etc. To rank the whole account's QR codes by scans, use top_qr_codes_by_scans. "
+                + ANALYTICS_LIMITS
             ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             GET_QR_ANALYTICS_SCHEMA,
@@ -488,7 +500,8 @@ def list_mcp_tools():
                 "Scans across the whole account (every QR code you can see), broken down by device, country, city, "
                 "browser, time of day, date, etc. Use for account-wide questions like \"which countries do my scans "
                 "come from?\" without naming QR codes. For specific QR codes (by qrid, tag or folder) use "
-                "get_qr_analytics; to rank QR codes by scans use top_qr_codes_by_scans."
+                "get_qr_analytics; to rank QR codes by scans use top_qr_codes_by_scans. "
+                + ANALYTICS_LIMITS
             ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             GET_ACCOUNT_SCAN_BREAKDOWN_SCHEMA,
@@ -527,7 +540,10 @@ def list_mcp_tools():
         _tool(
             "add_user",
             "Add user",
-            "Invite a new user to the account by email",
+            (
+                "Invite a new user to the account by email, with their name and a role. Call list_user_roles first "
+                "and pass the chosen role's id as access_level."
+            ),
             WRITE_TOOL_ANNOTATIONS_JSON,
             ADD_USER_SCHEMA,
         ),

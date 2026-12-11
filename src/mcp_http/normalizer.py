@@ -27,6 +27,7 @@ Fallback shape (when the raw payload cannot be parsed at all):
 import ast
 import json
 import re
+from functools import lru_cache
 
 from mcp_http.more_tools import MORE_TOOLS
 from mcp_http.page_tools import PAGE_TOOL_NAMES
@@ -257,6 +258,14 @@ def _is_drf_field_errors(raw: dict) -> bool:
     )
 
 
+@lru_cache(maxsize=1)
+def _paged_tools() -> frozenset:
+    """The list tools: those that take a `page`."""
+    from mcp_http.registry import list_mcp_tools  # the registry is built from more_tools too; import it late
+
+    return frozenset(t["name"] for t in list_mcp_tools() if "page" in (t["inputSchema"].get("properties") or {}))
+
+
 # Tools whose result is built in this server (not a Scanova API response), with list-valued fields.
 _REPORT_TOOLS = {"preview_qr_design", "get_qr_design_options", *PAGE_TOOL_NAMES}
 
@@ -362,6 +371,26 @@ def normalize(raw, tool_name: str) -> dict:
         and _is_drf_field_errors(raw)
     )
 
+    # A page past the end of a list: DRF's paginator answers 404 {"detail": "Invalid page."}. That is the end of
+    # the list, not a failure, so it comes back as an empty page with no next one (assistants paging through a
+    # list used to stop on a tool error).
+    if (
+        is_error
+        and raw.get("status_code") == 404
+        and local_error == {"detail": "Invalid page."}
+        and tool_name in _paged_tools()
+    ):
+        return {
+            "ok": True,
+            "status_code": 200,
+            "endpoint": endpoint,
+            "request_id": None,
+            "data": [],
+            "pagination": {"next": None, "previous": None},
+            "error": None,
+            "raw": _strip_binary(raw),
+        }
+
     if is_error:
         return {
             "ok": False,
@@ -400,7 +429,8 @@ def normalize(raw, tool_name: str) -> dict:
             "status_code": 200,
             "endpoint": endpoint,
             "request_id": None,
-            "data": {"count": raw["count"], "results": expanded},
+            # drafts/published: list_qr_codes' split of count (analytics.QR_COUNT_RULE).
+            "data": {"count": raw["count"], **{k: raw[k] for k in ("drafts", "published") if k in raw}, "results": expanded},
             "pagination": {
                 "count": raw["count"],
                 "next": _extract_page_number(raw.get("next")),

@@ -36,6 +36,11 @@ from mcp_http.normalizer import normalize
 from mcp_http.registry import list_mcp_tools
 from mcp_http.ui_resources import get_resource_by_uri, list_resources, read_resource_contents
 from mcp_http.ui_response import attach_ui_metadata
+from request_language import install as install_request_language
+from request_language import language_from_headers, run_in_language
+
+# Scanova API calls carry the caller's Accept-Language (request_language.py).
+install_request_language()
 
 log = logging.getLogger("mcp")
 
@@ -98,12 +103,14 @@ async def call_tool(ctx: ServerRequestContext[Any], params: types.CallToolReques
     # Over HTTP the caller's own credential; over stdio (no request) the local
     # MCP_ACCESS_TOKEN, as the old stdio server did.
     api_key = api_key_from_headers(request.headers) if request is not None else (MCP_ACCESS_TOKEN or None)
+    # The customer's language, so the backend's validation messages come back in it (None: backend default).
+    language = language_from_headers(request.headers) if request is not None else None
     arguments = dict(params.arguments or {})
 
     try:
         # The dispatcher calls the Scanova API with blocking `requests`; run it off
         # the event loop so one slow call doesn't stall every other request.
-        raw = await anyio.to_thread.run_sync(execute_tool, name, arguments, api_key)
+        raw = await anyio.to_thread.run_sync(run_in_language, language, execute_tool, name, arguments, api_key)
     except Exception:
         log.exception("Tool %s raised", name)
         # Never leak exception text to the client; the log has the traceback.
