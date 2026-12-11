@@ -74,15 +74,41 @@ def create_qr_code(params=None, api_key=None):
         # For MCP server, we need params to be provided
         return field_error("info", REQUIRED)
     
-    # Auto-serialize info if caller passed a dict instead of a JSON string
-    if params and isinstance(params.get("info"), (dict, list)):
-        params = {**params, "info": json.dumps(params["info"])}
+    # Auto-serialize info (and pattern_info) if caller passed a dict instead of a JSON string
+    params = _json_fields(params)
     headers = {"Authorization": f"{api_key}", "Content-Type": "application/json"}
     try:
         resp = requests.post(f"{_BASE}/qr/", headers=headers, json=params)
         return api_result(resp)
     except requests.RequestException as e:
         return {"error": f"API request failed: {str(e)}"}
+
+# A downloaded file is inlined (base64) only up to this size: a big PNG or PDF as base64 filled the model's context.
+MAX_INLINE_BYTES = 50 * 1024
+
+
+def _download_result(resp, qrid: str, default_type: str) -> dict:
+    """A download's answer: the API's download link if it gives one, else the file inline when it is small, else
+    its size and where to get it (the app's QR code page)."""
+    content_type = resp.headers.get("content-type", default_type)
+    if "json" in content_type:
+        body = api_result(resp)
+        link = body.get("download_url") or body.get("url") if isinstance(body, dict) else None
+        if link:
+            return {"success": True, "download_url": link}
+    out = {"success": True, "content_type": content_type, "size_bytes": len(resp.content)}
+    if len(resp.content) <= MAX_INLINE_BYTES:
+        return {**out, "data_base64": base64.b64encode(resp.content).decode("utf-8")}
+    return {**out, "note": (
+        f"The file is {len(resp.content) // 1024} KB, too large to include here. Download it from the QR code's page "
+        f"in the app ({APP_BASE_URL}/qr/{qrid}), or ask for a smaller size or an SVG."
+    )}
+
+
+def _json_fields(params: dict) -> dict:
+    """info and pattern_info are JSON strings in the API: serialize them when given as an object or list."""
+    return {**params, **{k: json.dumps(params[k]) for k in ("info", "pattern_info") if isinstance(params.get(k), (dict, list))}}
+
 
 def get_qr_id_from_user():
     """
@@ -153,6 +179,7 @@ def update_qr_code(qrid=None, params=None, api_key=None):
     
     if not params:
         return {"error": "Nothing to update: give at least one field to change (e.g. name)."}
+    params = _json_fields(params)
 
     headers = {"Authorization": f"{api_key}", "Content-Type": "application/json"}
     try:
@@ -212,13 +239,7 @@ def download_qr_code(qrid=None, params=None, api_key=None):
     try:
         resp = requests.get(f"{_BASE}/qr/{qrid}/download/", headers=headers, params=params)
         if resp.status_code == 200:
-            content_type = resp.headers.get("content-type", "image/png")
-            return {
-                "success": True,
-                "content_type": content_type,
-                "size_bytes": len(resp.content),
-                "data_base64": base64.b64encode(resp.content).decode("utf-8"),
-            }
+            return _download_result(resp, qrid, "image/png")
         return api_result(resp)
     except requests.RequestException as e:
         return {"error": f"API request failed: {str(e)}"}
@@ -281,7 +302,8 @@ def deactivate_qr_code(qrid=None, params=None, api_key=None):
 
 
 def delete_qr_code(qrid=None, api_key=None):
-    """DELETE /qr/{qrid}/ — permanently delete a QR code."""
+    """DELETE /qr/{qrid}/ — move a QR code to the Trash (restore_qr_codes brings it back); deleting one already in
+    the Trash removes it permanently."""
     if not api_key:
         return {"error": "API key is required. Please configure your Scanova API key in your MCP client."}
     if not qrid:
@@ -290,7 +312,7 @@ def delete_qr_code(qrid=None, api_key=None):
     try:
         resp = requests.delete(f"{_BASE}/qr/{qrid}/", headers=headers)
         if resp.status_code == 204:
-            return {"success": True, "message": "QR code deleted"}
+            return {"success": True, "message": "QR code moved to the Trash (restore_qr_codes brings it back)"}
         return api_result(resp)
     except requests.RequestException as e:
         return {"error": f"API request failed: {str(e)}"}
@@ -325,13 +347,7 @@ def download_qr_printable(qrid=None, size=600, name=None, api_key=None):
     try:
         resp = requests.get(f"{_BASE}/qr/{qrid}/download/", headers=headers, params=params)
         if resp.status_code == 200:
-            content_type = resp.headers.get("content-type", "application/pdf")
-            return {
-                "success": True,
-                "content_type": content_type,
-                "size_bytes": len(resp.content),
-                "data_base64": base64.b64encode(resp.content).decode("utf-8"),
-            }
+            return _download_result(resp, qrid, "application/pdf")
         return api_result(resp)
     except requests.RequestException as e:
         return {"error": f"API request failed: {str(e)}"}
@@ -589,15 +605,37 @@ def get_qr_category_fields(category=None):
     calling create_qr_code/update_qr_code. Omit `category` to list all of them.
     """
     if category is None:
-        return {"categories": QR_CATEGORY_FIELDS}
+        return {"categories": {key: _category_entry(key) for key in QR_CATEGORY_FIELDS}}
     try:
         key = int(category)
     except (TypeError, ValueError):
         return field_error("category", f"Must be a numeric QR category ID, got: {category!r}")
-    entry = QR_CATEGORY_FIELDS.get(key)
-    if entry is None:
+    if key not in QR_CATEGORY_FIELDS:
         return field_error("category", f"Unknown category ID: {key}. Call get_qr_categories or get_qr_category_fields with no arguments to see valid IDs.")
-    return {"category": key, **entry}
+    return {"category": key, **_category_entry(key)}
+
+
+# Page categories create_page makes (page_tools.PAGE_CATEGORIES): category id → create_page's category slug.
+# create_qr_code turns these away (their info is a page-builder page) and points to create_page instead.
+PAGE_BUILDER_CATEGORIES = {
+    9: "dynamicText", 14: "wedding", 17: "coupon", 18: "product", 20: "event",
+    24: "businessCard", 25: "restaurant", 26: "feedback", 27: "realEstate", 44: "restaurant",
+}
+
+
+def use_create_page(category_id: int) -> str:
+    """What create_qr_code and get_qr_category_fields say for a page-builder category."""
+    return (f"Use create_page with category \"{PAGE_BUILDER_CATEGORIES[category_id]}\" to make this QR code: "
+            "its content is a page-builder page, which create_qr_code can't build.")
+
+
+def _category_entry(key: int) -> dict:
+    """QR_CATEGORY_FIELDS' entry, or for a page-builder category just its name and where to make it."""
+    entry = QR_CATEGORY_FIELDS[key]
+    if key in PAGE_BUILDER_CATEGORIES:
+        return {"name": entry["name"], "slug": entry["slug"], "use_create_page": PAGE_BUILDER_CATEGORIES[key],
+                "notes": use_create_page(key)}
+    return entry
 
 
 def attach_form_to_qr(qrid=None, form_id=None, api_key=None):

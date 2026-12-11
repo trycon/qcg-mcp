@@ -69,7 +69,7 @@ def test_get_qr_category_fields_known_category():
 
 
 def test_get_qr_category_fields_undocumented_category():
-    result = qrcode.get_qr_category_fields(26)
+    result = qrcode.get_qr_category_fields(28)
     assert result["documented"] is False
 
 

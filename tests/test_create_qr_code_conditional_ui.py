@@ -40,14 +40,14 @@ def test_handler_does_not_echo_attempted_params_on_success(monkeypatch):
 
 def test_handler_blocks_page_builder_category_without_calling_api(monkeypatch):
     """Categories whose info shape is page-builder-style/undocumented/
-    conflicting are blocked here with app.scanova.io guidance instead of
+    conflicting are blocked here, page categories pointing to create_page, instead of
     letting a freehand-constructed payload fail with a confusing API error."""
     def _unexpected_call(params, api_key):
         raise AssertionError("create_qr_code should not be called for a blocked category")
     monkeypatch.setattr(dispatcher, "create_qr_code", _unexpected_call)
     params = {"name": "Test", "category": "20", "qr_type": "dy", "info": {}}
     result = dispatcher._create_qr_code_handler({"params": params}, api_key="k")
-    assert "app.scanova.io" in result["error"]
+    assert "create_page" in result["error"]
     assert result["attempted_params"] == params
 
 
@@ -59,7 +59,7 @@ def test_handler_blocks_restaurant_category(monkeypatch):
         result = dispatcher._create_qr_code_handler(
             {"params": {"name": "Test", "category": category}}, api_key="k"
         )
-        assert "app.scanova.io" in result["error"]
+        assert "create_page" in result["error"]
 
 
 def test_handler_blocks_business_card_category(monkeypatch):
@@ -72,7 +72,7 @@ def test_handler_blocks_business_card_category(monkeypatch):
     result = dispatcher._create_qr_code_handler(
         {"params": {"name": "Test", "category": "24"}}, api_key="k"
     )
-    assert "app.scanova.io" in result["error"]
+    assert "create_page" in result["error"]
 
 
 def test_handler_blocks_coupon_category(monkeypatch):
@@ -85,7 +85,7 @@ def test_handler_blocks_coupon_category(monkeypatch):
     result = dispatcher._create_qr_code_handler(
         {"params": {"name": "Test", "category": "17"}}, api_key="k"
     )
-    assert "app.scanova.io" in result["error"]
+    assert "create_page" in result["error"]
 
 
 def test_handler_allows_unblocked_category(monkeypatch):

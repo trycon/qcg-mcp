@@ -14,7 +14,7 @@ Studio like any other: the version history is there to refine from, and Scanova 
 
 import json
 
-from api_response import INVALID_ID, REQUIRED, field_error
+from api_response import INVALID_ID, REQUIRED, field_error, not_found
 from config import APP_BASE_URL
 from mcp_http.more_tools import _SEGMENT, MoreTool, _input, _missing, _object
 from scanova_api import NO_KEY, scanova
@@ -47,8 +47,19 @@ def _category_slug(qr: dict) -> str:
 
 
 def _html_of(info) -> str:
+    """An AI page's HTML, wherever the envelope keeps it: a page of type "ai" in `pages` (`data.html`), `page.html`,
+    then the older top-level `full_html_page`."""
     env = _parsed(info)
-    return env.get("full_html_page") if isinstance(env, dict) and isinstance(env.get("full_html_page"), str) else ""
+    if not isinstance(env, dict):
+        return ""
+    for page in env.get("pages") if isinstance(env.get("pages"), list) else []:
+        data = page.get("data") if isinstance(page, dict) else None
+        if isinstance(data, dict) and isinstance(data.get("html"), str) and data["html"].strip():
+            return data["html"]
+    page = env.get("page")
+    if isinstance(page, dict) and isinstance(page.get("html"), str) and page["html"].strip():
+        return page["html"]
+    return env.get("full_html_page") if isinstance(env.get("full_html_page"), str) else ""
 
 
 def _preview_url(qrid: str, api_key: str):
@@ -94,7 +105,7 @@ def get_ai_page(a: dict, api_key: str):
         return field_error("qrid", INVALID_ID)
     qr = scanova("GET", f"qr/{qrid}/", api_key)
     if _failed(qr):
-        return {"error": f"There's no QR code {qrid!r} in this account."}
+        return not_found(qr, f"There's no QR code {qrid!r} in this account.")
     is_ai = _category_slug(qr) == AI_CATEGORY
     html = (_html_of(qr.get("draft_info")) or _html_of(qr.get("info"))) if is_ai else ""
     return {
@@ -109,12 +120,16 @@ def get_ai_page(a: dict, api_key: str):
 
 
 def _ai_category_id(api_key: str):
+    """(category id, error): the error is the API's own when the categories can't be read (api_response.not_found)."""
+    missing = "Couldn't find the AI page category in this account."
     groups = scanova("GET", "qr/category/", api_key)
-    cats = [c for g in groups.values() for c in g] if isinstance(groups, dict) and "error" not in groups else groups if isinstance(groups, list) else []
+    if _failed(groups) and not isinstance(groups, list):
+        return None, not_found(groups, missing)
+    cats = [c for g in groups.values() for c in g] if isinstance(groups, dict) else groups
     for c in cats:
         if isinstance(c, dict) and c.get("slug") == AI_CATEGORY:
-            return c.get("id")
-    return None
+            return c.get("id"), None
+    return None, {"error": missing}
 
 
 def _generator(g) -> dict | None:
@@ -151,7 +166,8 @@ def save_ai_page(a: dict, api_key: str):
     if qrid:
         qr = scanova("GET", f"qr/{qrid}/", api_key)
         if _failed(qr):
-            return {"error": f"There's no QR code {qrid!r} in this account.", "status_code": 400}
+            # The API's own error (401, 403, 404…) with its status code; a missing code is a 404, not a 400.
+            return not_found(qr, f"There's no QR code {qrid!r} in this account.")
         if _category_slug(qr) != AI_CATEGORY:
             return {"error": "That QR code isn't an AI Studio page.", "status_code": 400}
         name = name or qr.get("name")
@@ -172,9 +188,9 @@ def save_ai_page(a: dict, api_key: str):
         saved = scanova("PATCH", f"qr/{qrid}/", api_key, body={"info": info, "is_draft": True, "ai_session_id": session_id})
         created = False
     else:
-        category = _ai_category_id(api_key)
-        if category is None:
-            return {"error": "Couldn't find the AI page category in this account."}
+        category, err = _ai_category_id(api_key)
+        if err:
+            return err
         name = (name or DEFAULT_NAME)[:100]
         saved = scanova("POST", "qr/", api_key, body={"name": name, "category": category, "qr_type": "dy", "info": info, "is_draft": True, "ai_session_id": session_id})
         created = True

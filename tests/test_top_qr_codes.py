@@ -33,7 +33,8 @@ def api(monkeypatch):
 
     def fake(method, url, headers=None, params=None, json=None, timeout=None):
         calls.append({"method": method, "path": url.split("/", 3)[-1], "params": params or {}, "body": json})
-        return answers.pop(0)
+        # After the ranking, the code counts (analytics.qr_code_counts) read qr/: answered with a count.
+        return answers.pop(0) if answers else _Resp(200, {"count": 3})
 
     monkeypatch.setattr(scanova_api.requests, "request", fake)
     fake.calls, fake.answers = calls, answers
@@ -65,20 +66,24 @@ def test_analytics_breakdowns_are_successes_not_validation_errors():
 
 
 def test_drf_field_errors_are_still_validation_errors():
-    env = normalize({"q": ["This field is required."], "filter_by": ["\"x\" is not a valid choice."]}, "get_qr_analytics")
+    errors = {"q": ["This field is required."], "filter_by": ["\"x\" is not a valid choice."]}
+    env = normalize({**errors, "status_code": 400}, "get_qr_analytics")
     assert env["ok"] is False and env["status_code"] == 422
+    # The same shape in a 2xx body is a success (update_qr_tags answers {"tags": [...]}).
+    assert normalize(errors, "get_qr_analytics")["ok"] is True
 
 
 def test_ranks_the_whole_account_in_one_call(api):
     api.answers.append(_Resp(200, ANALYTICS))
     out = _top_qr_codes_by_scans({"limit": 2}, "key", today=date(2026, 10, 14))
-    assert api.calls == [{
+    assert api.calls[:1] == [{
         "method": "POST", "path": "analytics/qr/",
         "params": {"type": "qr", "from": "2026-09-15", "to": "2026-10-14", "all": "true", "overview": "true"},
         "body": {"q": [], "filter_by": "qrid"},
     }]
     assert out["from_date"] == "2026-09-15" and out["to_date"] == "2026-10-14"
     assert out["total_scans"] == 167 and out["qr_codes_counted"] == 4 and out["qr_codes_with_scans"] == 3
+    assert out["qr_code_counts"] == {"qr_codes": 3, "drafts": 3, "published": 0}  # by QR_COUNT_RULE
     assert out["top"] == [
         {"rank": 1, "qrid": "Qflyer", "name": "Flyer", "scans": 120, "category": "PDF"},
         {"rank": 2, "qrid": "Qmenu", "name": "Menu", "scans": 40, "category": "Website"},

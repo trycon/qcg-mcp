@@ -15,8 +15,9 @@ _QR_OBJECT = {
         "category": {"type": "integer", "description": "QR code category ID (1=URL, 11=vCard, etc.)"},
         "qr_type": {"type": "string", "enum": ["dy", "st"], "description": "Dynamic or static"},
         "status": {"type": "string", "enum": ["active", "inactive"], "description": "Activation status"},
-        "info": {"type": "object", "description": "Payload data (type + data fields)"},
-        "pattern_info": {"type": "string", "description": "JSON string with visual design settings"},
+        # The API sends these as JSON strings; the normalizer returns them parsed (an object, or a list such as []).
+        "info": {"type": ["object", "array", "string"], "description": "Payload data (type + data fields)"},
+        "pattern_info": {"type": ["object", "array", "string"], "description": "Visual design settings"},
         "created_at": {"type": "string", "description": "ISO 8601 creation timestamp"},
         "updated_at": {"type": "string", "description": "ISO 8601 last-modified timestamp"},
         **_ERROR,
@@ -293,6 +294,10 @@ DOWNLOAD_QR_CODE_OUTPUT = {
             "type": "string",
             "description": "MIME type, e.g. image/png, image/svg+xml, application/pdf",
         },
+        "size_bytes": {"type": "integer", "description": "File size in bytes"},
+        "data_base64": {"type": "string", "description": "The file, base64 — only when it is at most 50 KB"},
+        "download_url": {"type": "string", "description": "Where to download the file, when the API gives a link"},
+        "note": {"type": "string", "description": "Why the file isn't inline, and where to get it"},
         **_ERROR,
     },
 }
@@ -329,6 +334,10 @@ DOWNLOAD_QR_PRINTABLE_OUTPUT = {
     "properties": {
         "success": {"type": "boolean"},
         "content_type": {"type": "string", "example": "application/pdf"},
+        "size_bytes": {"type": "integer", "description": "File size in bytes"},
+        "data_base64": {"type": "string", "description": "The PDF, base64 — only when it is at most 50 KB"},
+        "download_url": {"type": "string", "description": "Where to download the file, when the API gives a link"},
+        "note": {"type": "string", "description": "Why the file isn't inline, and where to get it"},
         "content_length": {"type": "integer", "description": "File size in bytes"},
         "size": {"type": "integer", "description": "Requested pixel size"},
         "name": {"type": "string"},

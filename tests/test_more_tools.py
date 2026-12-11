@@ -61,6 +61,7 @@ CASES = [
     ("list_form_notifications", {}, "GET", "forms/notification/", {}, None),
     ("create_form_notification", {"name": "Sales", "to": "a@b.co", "frequency": "daily", "form_ids": ["F1"]}, "POST", "forms/notification/", {}, {"name": "Sales", "to": "a@b.co", "frequency": 2, "form_ids": ["F1"]}),
     ("update_form_notification", {"notification_id": 7, "is_active": False, "form_ids": ["F2"]}, "PATCH", "forms/notification/7/", {}, {"is_active": False, "form_ids": ["F2"]}),
+    ("delete_form_notification", {"notification_id": 7}, "DELETE", "forms/notification/7/", {}, None),
     ("list_trashed_qr_codes", {"search": "menu"}, "GET", "qr/trash/", {"search": "menu"}, None),
     ("restore_qr_codes", {"qrids": ["Qa", "Qb"]}, "POST", "qr/trash/restore/", {}, {"ids": ["Qa", "Qb"]}),
     ("get_qr_health", {}, "GET", "qr/health/", {}, None),
@@ -100,7 +101,7 @@ def test_every_new_tool_has_a_case():
 @pytest.mark.parametrize("tool,args,method,path,query,body", CASES, ids=[c[0] for c in CASES])
 def test_request(api, tool, args, method, path, query, body):
     execute_tool(tool, args, KEY)
-    call = api.calls[-1]
+    call = api.calls[0]  # the tool's own request; some read more afterwards (update_qr_tags, code counts)
     assert (call["method"], call["path"]) == (method, path)
     assert {k: v for k, v in call["params"].items()} == query
     assert call["body"] == body
@@ -115,11 +116,11 @@ def test_no_api_key_calls_nothing(api, tool):
 
 
 def test_writes_are_never_read_only():
-    writes = {"create_form_notification", "update_form_notification", "restore_qr_codes", "update_qr_tags",
+    writes = {"create_form_notification", "update_form_notification", "delete_form_notification", "restore_qr_codes", "update_qr_tags",
               "create_gs1_recall", "update_gs1_recall", "create_analytics_report", "resend_user_invitation"}
     for t in ONE_ENDPOINT:
         assert annotations_for(t.name)["readOnlyHint"] is (t.name not in writes), t.name
-    for name in ("update_qr_tags", "update_gs1_recall", "update_form_notification"):
+    for name in ("update_qr_tags", "update_gs1_recall", "update_form_notification", "delete_form_notification"):
         assert annotations_for(name)["destructiveHint"] is True, name
 
 
