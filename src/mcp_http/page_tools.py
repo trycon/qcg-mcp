@@ -183,12 +183,31 @@ def _parsed(value):
     return value
 
 
+def _blank_live_page(qr: dict) -> bool:
+    """A page-builder code whose live page is empty (info "[]") — what a publish without a theme used to leave."""
+    next_app = qr.get("is_next_app_qr") or (isinstance(qr.get("version"), (int, float)) and qr["version"] >= 2)
+    return bool(next_app) and _parsed(qr.get("info")) == []
+
+
 def envelope_of(qr: dict):
     """The page's envelope in the builder's draft shape (blocks under page.data.blocks): the draft if there is one, else the live page. None for a page the builder hasn't converted."""
-    env = _parsed(qr.get("draft_info")) or _parsed(qr.get("info"))
+    draft = _parsed(qr.get("draft_info"))
+    env = draft or _parsed(qr.get("info"))
+    if not draft and _blank_live_page(qr):
+        # Blanked by an earlier publish (QCG-21117 / QCG-20696): an empty page in the builder's
+        # shape, so it can be filled again with edit_page and republished.
+        env = {"pageName": qr.get("name") or DEFAULT_NAME, "settings": {"nav": "none", "navItems": []},
+               "pages": [{"id": "main", "name": "Page 1", "type": "component", "category": _category_slug(qr), "data": {"blocks": []}}]}
     if not isinstance(env, dict) or not isinstance(env.get("pages"), list) or not env["pages"]:
         return None
     env = copy.deepcopy(env)
+    if not draft:
+        # A published page keeps its theme on the code, not in info. Without theme_id
+        # in the envelope, the backend publishes it as a pre-theme page and drops every
+        # block (QCG-21117). The key must be present even when the theme is None.
+        env.setdefault("theme_id", qr.get("theme_id"))
+        if not env.get("theme_overrides") and isinstance(qr.get("theme_overrides"), dict):
+            env["theme_overrides"] = copy.deepcopy(qr["theme_overrides"])
     for page in env["pages"]:
         data = page.get("data") if isinstance(page.get("data"), dict) else {}
         if "blocks" not in data and isinstance(page.get("blocks"), list):
@@ -465,6 +484,9 @@ def _page_report(qr: dict, env: dict, api_key: str, **extra) -> dict:
     problems = block_problems(env["pages"][0]["data"]["blocks"])
     if problems:
         report["before_publishing"] = problems
+    if not qr.get("draft_info") and _blank_live_page(qr):
+        report["live_page_blank"] = ("The live page is empty: its blocks were lost in an earlier publish. "
+                                     "Add the blocks again with edit_page, then publish_page.")
     return report
 
 
@@ -479,6 +501,12 @@ def _get_page(qrid, api_key):
             "This QR code doesn't have a page in the page builder's format (it's a different kind of code, "
             f"or a page made in the older builder). Open it once in the builder to convert it: {BUILDER_URL.format(qrid=qrid)}"
         )
+    if not qr.get("draft_info") and "theme_config" not in env and env.get("theme_id") is not None:
+        # Live page, read back as a draft: add the theme's values as the builder keeps them,
+        # so a preview of the draft shows the real look. Leave it out if the theme can't be loaded.
+        theme = scanova("GET", f"theme/{env['theme_id']}/", api_key)
+        if isinstance(theme, dict) and "error" not in theme and theme.get("id") is not None:
+            _set_theme(env, env["theme_id"], theme.get("config_json"))
     return qr, env, None
 
 
