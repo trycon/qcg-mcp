@@ -32,3 +32,13 @@ def test_every_tool_has_a_title_and_a_toolset():
     for tool in list_mcp_tools():
         assert isinstance(tool.get("title"), str) and tool["title"].strip(), tool["name"]
         assert tool.get("_meta", {}).get(TOOLSET_META_KEY) in TOOLSETS, tool["name"]
+
+
+def test_update_qr_code_documents_country_geo_fencing():
+    # QCG-18611: Geo-fencing by Countries — method + ISO country codes.
+    from mcp_http.schemas import UPDATE_QR_PARAMS_SCHEMA
+
+    config = UPDATE_QR_PARAMS_SCHEMA["properties"]["high_accuracy_geo_fencing_config"]
+    assert config["properties"]["method"]["enum"] == ["radius", "country"]
+    assert config["properties"]["countries"]["items"]["pattern"] == "^[A-Za-z]{2}$"
+    assert config["properties"]["fallback"]["enum"] == ["message", "redirect"]
