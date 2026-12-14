@@ -57,6 +57,9 @@ from mcp_http.toolsets import TOOLSET_META_KEY  # noqa: E402
 
 _ADDED = {"preview_qr_design", "get_account_scan_breakdown", "list_custom_domains", *(t.name for t in MORE_TOOLS)}
 _NEW_INPUTS = {"set_qr_design": {"accept_risk"}}
+# Optional keys added inside a tool's `params` object. QCG-18611: update_qr_code
+# documents the geo-fencing config (country or radius fence).
+_NEW_PARAMS = {"update_qr_code": {"high_accuracy_geo_fencing_config"}}
 # Rewritten on purpose: create_form's old `data` ({"fields": [...]}, an object)
 # never matched the API, which takes a list of blocks as a JSON string, so every
 # call failed. It now takes title + questions (tests/test_more_tools.py).
@@ -91,6 +94,11 @@ def test_tools_list_matches_the_pre_upgrade_server_on_both_eras():
                 props = {k: v for k, v in after["inputSchema"]["properties"].items() if k not in added}
                 after = {**after, "inputSchema": {**after["inputSchema"], "properties": props}}
                 assert set(after["inputSchema"].get("required", [])) == set(before["inputSchema"].get("required", [])), before["name"]
+            new_params = _NEW_PARAMS.get(before["name"], set())
+            if new_params:
+                params = after["inputSchema"]["properties"]["params"]
+                params = {**params, "properties": {k: v for k, v in params["properties"].items() if k not in new_params}}
+                after = {**after, "inputSchema": {**after["inputSchema"], "properties": {**after["inputSchema"]["properties"], "params": params}}}
             if before["name"] in _REDESCRIBED:
                 after, before = {**after, "description": None}, {**before, "description": None}
             assert after == before, (era, before["name"])
