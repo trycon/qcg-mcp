@@ -1,5 +1,9 @@
 """JSON Schema fragments for MCP tool input parameters."""
 
+from config import APP_BASE_URL
+
+from mcp_http.more_tools import ANALYTICS_DEFAULT_DAYS, ANALYTICS_LIMITS, ANALYTICS_MAX_QR_CODES, analytics_date
+
 CREATE_QR_PARAMS_SCHEMA = {
     "type": "object",
     "description": "Scanova API create payload (POST /qr/). See https://docs.scanova.io/api-reference/endpoint/qr_manager/create",
@@ -55,7 +59,7 @@ CREATE_QR_PARAMS_SCHEMA = {
                 "Document, Wedding, Social Media, Audio, Coupon, Product, Image, Event, Business "
                 "Card, Feedback, Real Estate, Link Page, GS1) plus Restaurant (25, 44) are BLOCKED "
                 "by this server — calling create_qr_code with one of these category IDs returns a "
-                "message telling the user to create it via https://app.scanova.io instead. Don't "
+                f"message telling the user to create it via {APP_BASE_URL} instead. Don't "
                 "attempt to construct info for these; tell the user to use the Scanova app.\n"
                 "For any other category not listed above, call get_qr_category_fields to look up "
                 "the correct info schema before attempting create_qr_code."
@@ -81,7 +85,7 @@ CREATE_QR_PARAMS_SCHEMA = {
 UPDATE_QR_PARAMS_SCHEMA = {
     "type": "object",
     "description": (
-        "Fields to update (PUT /qr/{qrid}/). Only include fields to change. "
+        "Fields to update (PATCH /qr/{qrid}/, a partial update). Only include fields to change; the rest are kept. "
         "category, qr_type, and custom_domain cannot be updated after creation."
     ),
     "properties": {
@@ -286,11 +290,20 @@ ACCOUNT_STATS_SCHEMA = {
     },
 }
 
+# Left out, from_date and to_date default to the last 30 days (to_date today); they used to be required, and a call
+# without them failed. Given dates go to the API unchanged.
+_DEFAULTED = f" Default: the last {ANALYTICS_DEFAULT_DAYS} days, today included."
+
 GET_QR_ANALYTICS_SCHEMA = {
     "type": "object",
+    "description": ANALYTICS_LIMITS,
     "properties": {
         "filter_by": _FILTER_BY_SCHEMA,
-        "q": _Q_SCHEMA,
+        "q": {
+            **_Q_SCHEMA,
+            "maxItems": ANALYTICS_MAX_QR_CODES,
+            "description": f"{_Q_SCHEMA['description']}; at most {ANALYTICS_MAX_QR_CODES} QR codes in all",
+        },
         "types": {
             "type": "array",
             "items": {
@@ -302,28 +315,30 @@ GET_QR_ANALYTICS_SCHEMA = {
             },
             "description": "Metric breakdowns to retrieve",
         },
-        "from_date": {"type": "string", "description": "Start date (YYYY-MM-DD)"},
-        "to_date": {"type": "string", "description": "End date (YYYY-MM-DD)"},
+        "from_date": analytics_date("Start date; not after to_date." + _DEFAULTED),
+        "to_date": analytics_date("End date." + _DEFAULTED),
         "exclude_bot_scan": {"type": "boolean", "default": False, "description": "Leave out scans from bots"},
     },
-    "required": ["filter_by", "q", "types", "from_date", "to_date"],
+    "required": ["filter_by", "q", "types"],
 }
 
 GET_ACCOUNT_SCAN_BREAKDOWN_SCHEMA = {
     "type": "object",
+    "description": ANALYTICS_LIMITS,
     "properties": {
         k: v for k, v in GET_QR_ANALYTICS_SCHEMA["properties"].items() if k not in ("filter_by", "q")
     },
-    "required": ["types", "from_date", "to_date"],
+    "required": ["types"],
 }
 
 EXPORT_ANALYTICS_SCHEMA = {
     "type": "object",
+    "description": ANALYTICS_LIMITS,
     "properties": {
         "filter_by": _FILTER_BY_SCHEMA,
         "q": _Q_SCHEMA,
-        "from_date": {"type": "string", "description": "Start date (YYYY-MM-DD)"},
-        "to_date": {"type": "string", "description": "End date (YYYY-MM-DD)"},
+        "from_date": analytics_date("Start date; not after to_date"),
+        "to_date": analytics_date("End date"),
         "file_format": {
             "type": "string",
             "enum": ["xls", "xlsx", "pdf"],
@@ -337,11 +352,12 @@ EXPORT_ANALYTICS_SCHEMA = {
 
 EXPORT_RAW_SCANS_SCHEMA = {
     "type": "object",
+    "description": ANALYTICS_LIMITS,
     "properties": {
         "filter_by": _FILTER_BY_SCHEMA,
         "q": _Q_SCHEMA,
-        "from_date": {"type": "string", "description": "Start date (YYYY-MM-DD)"},
-        "to_date": {"type": "string", "description": "End date (YYYY-MM-DD)"},
+        "from_date": analytics_date("Start date; not after to_date"),
+        "to_date": analytics_date("End date"),
         "file_format": {
             "type": "string",
             "enum": ["csv", "xls", "xlsx"],
@@ -572,9 +588,15 @@ ADD_USER_SCHEMA = {
     "type": "object",
     "properties": {
         "email": {"type": "string", "format": "email", "description": "Email address to invite"},
-        "role": {"type": "string", "description": "Role to assign (use list_user_roles to see options)"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 20, "description": "The new user's name (at most 20 characters)"},
+        "access_level": {
+            "type": "integer",
+            "description": "Which role to give them: the role's id (from list_user_roles)",
+        },
     },
-    "required": ["email", "role"],
+    # qcg-backend's MultiUserSerializer requires email, name and access_level (the role's pk); the old
+    # {email, role} body failed every time.
+    "required": ["email", "name", "access_level"],
 }
 
 CREATE_CUSTOM_ROLE_SCHEMA = {

@@ -9,7 +9,7 @@ import json
 import requests
 
 from config import SCANOVA_BASE_URL
-from api_response import api_result
+from api_response import REQUIRED, api_result, field_error
 
 _BASE = SCANOVA_BASE_URL.rstrip("/")
 
@@ -262,7 +262,7 @@ def apply_design(qrid: str, pattern_info_json: str, api_key: str) -> dict:
     if not api_key:
         return {"error": "API key is required. Please configure your Scanova API key in your MCP client."}
     if not qrid:
-        return {"error": "qrid is required"}
+        return field_error("qrid", REQUIRED)
     headers = {"Authorization": api_key, "Content-Type": "application/json"}
     try:
         resp = requests.patch(

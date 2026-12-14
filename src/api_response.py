@@ -10,6 +10,22 @@ Every API module used to `return resp.json()`, dropping the HTTP status: a 404,
 import requests
 
 
+REQUIRED = "This field is required."
+INVALID_ID = "Not a valid id."
+
+
+def field_error(field: str, message: str, status_code: int = 400) -> dict:
+    """An input error this server finds itself, in the shape the Scanova API (DRF) uses for its own:
+    `{"<field>": ["message"]}`, so a client can show the message under that field."""
+    return {"error": {field: [message]}, "status_code": status_code}
+
+
+def missing_fields(a: dict, *keys: str) -> dict | None:
+    """A field error for every one of `keys` that `a` leaves out or empty; None when all are there."""
+    gone = [k for k in keys if a.get(k) in (None, "", [])]
+    return {"error": {k: [REQUIRED] for k in gone}, "status_code": 400} if gone else None
+
+
 def api_result(resp: requests.Response):
     try:
         body = resp.json()
