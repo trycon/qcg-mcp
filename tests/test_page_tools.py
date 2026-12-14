@@ -47,9 +47,15 @@ def api(monkeypatch):
 def _page(blocks, theme_id=3, overrides=None, draft=True, category="dynamicText"):
     env = {"theme_id": theme_id, "theme_overrides": overrides or {}, "pageName": "Opening", "settings": {},
            "pages": [{"id": "main", "name": "Page 1", "type": "component", "data": {"blocks": blocks}}]}
-    return {"qrid": "Qa1", "name": "Opening", "category": {"id": 9, "slug": category},
-            "draft_info": json.dumps(env) if draft else None, "info": "[]" if draft else json.dumps(env),
-            "dynamic_url_object": {"complete_url": "https://scnv.io/AbC"}}
+    qr = {"qrid": "Qa1", "name": "Opening", "category": {"id": 9, "slug": category},
+          "dynamic_url_object": {"complete_url": "https://scnv.io/AbC"}}
+    if draft:
+        return {**qr, "draft_info": json.dumps(env), "info": "[]"}
+    # Published as the backend stores it: blocks under pages[].blocks, and the theme on the code, not in info.
+    live = {"pageName": "Opening", "settings": {},
+            "pages": [{"id": "main", "name": "Page 1", "type": "component", "blocks": blocks}]}
+    return {**qr, "draft_info": None, "info": json.dumps(live), "theme_id": theme_id, "theme_overrides": overrides,
+            "version": 3, "is_next_app_qr": True, "published_at": "2026-12-04T09:00:00Z"}
 
 
 def _block(id_, type_, **data):
@@ -110,13 +116,86 @@ def test_get_page_outline_and_links(page):
     assert normalize(out, "get_page")["ok"] is True  # lists in the result aren't a validation error
 
 
-def test_a_published_page_reads_its_live_blocks(api):
-    live = _page([HERO], draft=False)
-    env = json.loads(live["info"])
-    env["pages"][0]["blocks"] = env["pages"][0].pop("data")["blocks"]  # the published shape
-    live["info"] = json.dumps(env)
-    api.routes[("GET", "qr/Qa1/")] = live
-    assert [b["id"] for b in execute_tool("get_page", {"qrid": "Qa1"}, KEY)["blocks"]] == ["b1"]
+def test_a_published_page_reads_its_live_blocks_and_theme(api):
+    api.routes[("GET", "qr/Qa1/")] = _page([HERO], overrides={"_v": 2, "colors": {"primary": "#0d6c6c"}}, draft=False)
+    out = execute_tool("get_page", {"qrid": "Qa1"}, KEY)
+    assert [b["id"] for b in out["blocks"]] == ["b1"]
+    assert out["theme_id"] == 3 and out["theme_values"] == {"colors": {"primary": "#0d6c6c"}}
+
+
+@pytest.fixture
+def live(page):
+    page.routes[("GET", "qr/Qa1/")] = _page([HERO, TEXT, BUTTON], overrides={"_v": 2, "colors": {"primary": "#123456"}}, draft=False)
+    page.routes[("GET", "theme/3/")] = {"id": 3, "config_json": {"_v": 2, "effects": {"particles": True}}}
+    return page
+
+
+def test_editing_a_live_page_keeps_its_theme_and_blocks(live):
+    execute_tool("edit_page", {"qrid": "Qa1", "changes": [{"op": "update", "block": "b1", "data": {"subtitle": "21 October"}}]}, KEY)
+    draft = _saved(live)
+    assert draft["theme_id"] == 3  # without it the backend publishes the page as []
+    assert draft["theme_overrides"] == {"_v": 2, "colors": {"primary": "#123456"}}
+    assert draft["theme_config"] == {"_v": 2, "effects": {"particles": True}}
+    assert [b["id"] for b in draft["pages"][0]["data"]["blocks"]] == ["b1", "b2", "b3"]
+    assert draft["pages"][0]["data"]["blocks"][0]["data"]["subtitle"] == "21 October"
+
+
+def test_publishing_a_live_page_without_a_draft_keeps_its_theme_and_blocks(live):
+    out = execute_tool("publish_page", {"qrid": "Qa1"}, KEY)
+    patches = [c["body"] for c in live.calls if c["method"] == "PATCH"]
+    draft = json.loads(patches[0]["info"])
+    assert draft["theme_id"] == 3 and draft["theme_overrides"]["colors"] == {"primary": "#123456"}
+    assert [b["id"] for b in draft["pages"][0]["data"]["blocks"]] == ["b1", "b2", "b3"]
+    assert patches[-1] == {"publish": True} and out["published"] is True
+
+
+def test_a_live_page_without_a_theme_still_sends_the_theme_key(page):
+    page.routes[("GET", "qr/Qa1/")] = _page([HERO], theme_id=None, draft=False)
+    execute_tool("edit_page", {"qrid": "Qa1", "changes": [{"op": "rename", "name": "Pune opening"}]}, KEY)
+    draft = _saved(page)
+    assert "theme_id" in draft and draft["theme_id"] is None and draft["theme_overrides"] == {}
+    assert not [c for c in page.calls if c["path"].startswith("theme/")]
+
+
+def test_a_theme_that_wont_load_leaves_out_only_its_values(page):
+    page.routes[("GET", "qr/Qa1/")] = _page([HERO], draft=False)
+    page.routes[("GET", "theme/3/")] = _Resp(404, {"detail": "Not found."})
+    execute_tool("edit_page", {"qrid": "Qa1", "changes": [{"op": "rename", "name": "Pune opening"}]}, KEY)
+    draft = _saved(page)
+    assert draft["theme_id"] == 3 and "theme_config" not in draft
+    assert [b["id"] for b in draft["pages"][0]["data"]["blocks"]] == ["b1"]
+
+
+def test_a_draft_is_read_as_saved_without_loading_the_theme(page):
+    execute_tool("get_page", {"qrid": "Qa1"}, KEY)
+    assert not [c for c in page.calls if c["path"].startswith("theme/")]
+
+
+# ── a page blanked by an earlier publish (QCG-20696) ───────────────────────── #
+
+def _blanked(**extra):
+    return {**_page([], draft=False), "info": "[]", "theme_overrides": None, **extra}
+
+
+def test_a_blanked_page_can_be_read(page):
+    page.routes[("GET", "qr/Qa1/")] = _blanked()
+    out = execute_tool("get_page", {"qrid": "Qa1"}, KEY)
+    assert "error" not in out and out["blocks"] == [] and out["theme_id"] == 3
+    assert "edit_page" in out["live_page_blank"]
+
+
+def test_a_blanked_page_can_be_filled_again_and_republished(page):
+    page.routes[("GET", "qr/Qa1/")] = _blanked()
+    out = execute_tool("edit_page", {"qrid": "Qa1", "changes": [{"op": "add", "type": "page_title", "data": {"title": "Back again"}}]}, KEY)
+    assert "error" not in out and "live_page_blank" not in out
+    draft = _saved(page)
+    assert draft["theme_id"] == 3 and draft["pages"][0]["category"] == "dynamicText"
+    assert [b["type"] for b in draft["pages"][0]["data"]["blocks"]] == ["page_title"]
+
+
+def test_an_older_code_with_an_empty_page_still_points_to_the_builder(api):
+    api.routes[("GET", "qr/Qa1/")] = _blanked(version=1.0, is_next_app_qr=False)
+    assert "Open it once in the builder" in execute_tool("get_page", {"qrid": "Qa1"}, KEY)["error"]
 
 
 def test_a_code_without_a_builder_page_points_to_the_builder(api):
