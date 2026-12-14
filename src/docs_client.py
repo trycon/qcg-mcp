@@ -21,6 +21,8 @@ import logging
 
 import requests
 
+from api_response import REQUIRED, field_error
+
 DOCS_MCP_URL = "https://docs.scanova.io/mcp"
 TIMEOUT = 15  # seconds — large file reads can be slow
 
@@ -140,7 +142,7 @@ def search(query: str) -> dict:
     Returns contextual content with titles and links to matching pages.
     """
     if not query:
-        return {"ok": False, "error": "query is required"}
+        return {"ok": False, **field_error("query", REQUIRED)}
     return _call(_SEARCH_TOOL, {"query": query})
 
 
@@ -161,5 +163,5 @@ def filesystem(command: str) -> dict:
       tree / -L 2                                 — full doc structure
     """
     if not command:
-        return {"ok": False, "error": "command is required"}
+        return {"ok": False, **field_error("command", REQUIRED)}
     return _call(_FS_TOOL, {"command": command})

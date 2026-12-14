@@ -25,6 +25,7 @@
 <fieldset>
   <legend>Invite user</legend>
   <div class="row"><label for="email">Email</label><input type="text" id="email" placeholder="name@company.com" /></div>
+  <div class="row"><label for="name">Name</label><input type="text" id="name" maxlength="20" /></div>
   <div class="row"><label for="role">Role</label><select id="role"></select></div>
   <button id="invite">Send invite</button>
 </fieldset>
@@ -56,9 +57,10 @@ function handleEnvelope(envelope, onOk) {
 
 function roleOptions(selected) {
   return roles.map((r) => {
-    const value = r.value || r.slug || r.role || r;
+    // A role is chosen by its id: add_user and update_user_role send it as access_level.
+    const value = r.id != null ? r.id : (r.value || r.slug || r.role || r);
     const label = r.label || r.name || value;
-    return '<option value="' + value + '"' + (value === selected ? " selected" : "") + ">" + label + "</option>";
+    return '<option value="' + value + '"' + (String(value) === String(selected) ? " selected" : "") + ">" + label + "</option>";
   }).join("");
 }
 
@@ -118,13 +120,16 @@ rowsEl.addEventListener("click", (event) => {
 
 document.getElementById("invite").addEventListener("click", () => {
   const email = document.getElementById("email").value.trim();
-  const role = roleSelect.value;
+  const name = document.getElementById("name").value.trim();
+  const accessLevel = Number(roleSelect.value);
   if (!email) { setStatus("Email is required", "error"); return; }
+  if (!name) { setStatus("Name is required", "error"); return; }
   setStatus("Sending invite…");
-  Bridge.callTool("add_user", { email, role })
+  Bridge.callTool("add_user", { email, name, access_level: accessLevel })
     .then((envelope) => handleEnvelope(envelope, () => {
       setStatus("Invite sent to " + email, "success");
       document.getElementById("email").value = "";
+      document.getElementById("name").value = "";
       loadRolesThenUsers();
     }))
     .catch(() => setStatus("Could not reach the host", "error"));

@@ -353,8 +353,8 @@ def test_no_api_key_calls_nothing(api, tool):
 
 
 def test_ids_must_be_one_path_segment(api):
-    assert "isn't a valid id" in execute_tool("get_page", {"qrid": "Qa/../../x"}, KEY)["error"]
-    assert "isn't a valid id" in execute_tool("get_page_theme", {"theme": "1?x=1"}, KEY)["error"]
+    assert execute_tool("get_page", {"qrid": "Qa/../../x"}, KEY)["error"] == {"qrid": ["Not a valid id."]}
+    assert execute_tool("get_page_theme", {"theme": "1?x=1"}, KEY)["error"] == {"theme": ["Not a valid id."]}
     assert api.calls == []
     api.routes[("GET", "qr/Qa1/")] = _page([HERO])
     out = execute_tool("edit_page", {"qrid": "Qa1", "changes": [{"op": "theme", "theme": "../user"}]}, KEY)
@@ -375,7 +375,7 @@ def test_several_block_types_in_one_call(api):
     assert [b["type"] for b in out["data"]] == ["page_title", "map"] and out["unknown"] == ["nope"]
     assert out["data"][1]["data_schema"] is not None
     assert execute_tool("get_page_block", {"type": "button"}, KEY)["type"] == "button"
-    assert "required" in execute_tool("get_page_block", {}, KEY)["error"]
+    assert "required" in execute_tool("get_page_block", {}, KEY)["error"]["type"][0]
     assert "isn't a page block" in execute_tool("get_page_block", {"types": ["nope"]}, KEY)["error"]
 
 
@@ -431,11 +431,11 @@ def test_upload_media_checks_what_it_sends(upload):
     enc = lambda b: _b64.b64encode(b).decode()
     assert "Only PNG" in execute_tool("upload_media", {"file_name": "x.svg", "content_base64": enc(b"<svg/>")}, KEY)["error"]
     assert "isn't a PNG" in execute_tool("upload_media", {"file_name": "x.png", "content_base64": enc(b"%PDF-1.4 hi")}, KEY)["error"]
-    assert "base64" in execute_tool("upload_media", {"file_name": "x.png", "content_base64": "not base64!!"}, KEY)["error"]
-    assert "required" in execute_tool("upload_media", {"file_name": "x.png", "content_base64": ""}, KEY)["error"]
+    assert execute_tool("upload_media", {"file_name": "x.png", "content_base64": "not base64!!"}, KEY)["error"] == {"content_base64": ["Not valid base64."]}
+    assert execute_tool("upload_media", {"file_name": "x.png", "content_base64": ""}, KEY)["error"] == {"content_base64": ["This field is required."]}
     big = PNG + b"\x00" * (P.MAX_UPLOAD_BYTES)
     assert "over 10 MB" in execute_tool("upload_media", {"file_name": "x.png", "content_base64": enc(big)}, KEY)["error"]
-    assert "required" in execute_tool("upload_media", {"file_name": "x.png"}, KEY)["error"]
+    assert execute_tool("upload_media", {"file_name": "x.png"}, KEY)["error"] == {"content_base64": ["This field is required."]}
     assert upload == []
     # A path in the name is dropped; the extension follows the real type.
     execute_tool("upload_media", {"file_name": "../../etc/passwd", "content_base64": enc(PNG), "mime_type": "image/png"}, KEY)
