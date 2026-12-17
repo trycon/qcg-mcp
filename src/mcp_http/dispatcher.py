@@ -232,6 +232,22 @@ def _create_qr_code_handler(arguments: dict, api_key: str) -> dict:
     except (TypeError, ValueError):
         category_id = None
     if category_id in CATEGORIES_REQUIRING_SCANOVA_APP:
+        # Page types (Event, Wedding, Custom Page…) are made with create_page, which builds their landing page here;
+        # only the rest need the app. Saying "use the app" for a page type made assistants refuse what they can do.
+        from qrcode import QR_CATEGORY_FIELDS
+        from mcp_http.page_tools import PAGE_CATEGORIES
+
+        slug = QR_CATEGORY_FIELDS.get(category_id, {}).get("slug")
+        if slug in PAGE_CATEGORIES:
+            return {
+                "error": (
+                    f"Don't use create_qr_code for this type: call create_page with category \"{slug}\" "
+                    "(from a template or blocks, see list_page_templates); it creates the code with its landing page as a draft."
+                ),
+                "use_tool": "create_page",
+                "page_category": slug,
+                "attempted_params": params,
+            }
         return {
             "error": (
                 "This QR code category needs to be created via the Scanova application — "
