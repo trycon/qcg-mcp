@@ -25,7 +25,7 @@ READ_ONLY = frozenset({
     "list_form_responses", "get_form_analytics", "get_form_question_analytics", "list_form_templates", "list_form_notifications",
     "list_trashed_qr_codes", "get_qr_health", "list_gs1_recalls",
     "get_analytics_overview", "top_qr_codes_by_scans", "list_analytics_reports",
-    "list_available_plans", "get_downgrade_impact", "list_payments", "list_orders", "list_quota_topups",
+    "list_available_plans", "get_downgrade_impact", "list_payments", "list_orders", "list_quota_topups", "check_plan_limit",
     "get_activity_feed", "get_activity_summary",
     "get_custom_domain", "list_bulk_operations", "get_bulk_operation_stats", "list_media",
     "get_integrations_overview", "list_webhooks", "list_tracking_sites", "list_tracking_funnels",

@@ -78,6 +78,7 @@ CASES = [
     ("list_payments", {"ordering": "-sale_date"}, "GET", "payment/", {"ordering": "-sale_date"}, None),
     ("list_orders", {}, "GET", "payment/orders/", {}, None),
     ("list_quota_topups", {}, "GET", "plans/quota-topups/", {}, None),
+    ("check_plan_limit", {"code": "TOTAL_QR_CODES", "count": 2}, "GET", "plans/check-limit/", {"code": "TOTAL_QR_CODES", "count": 2}, None),
     ("resend_user_invitation", {"user_id": 12}, "POST", "multi-users/12/resend-invitation/", {}, None),
     ("get_activity_feed", {"event_types": ["qr_created", "qr_deleted"], "actor_user": 5}, "GET", "user-logs/activity-feed/", {"event_type": "qr_created,qr_deleted", "actor_user": 5}, None),
     ("get_activity_summary", {"from": "2026-09-01"}, "GET", "user-logs/activity-summary/", {"from": "2026-09-01"}, None),

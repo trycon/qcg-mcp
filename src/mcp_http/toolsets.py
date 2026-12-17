@@ -40,7 +40,7 @@ TOOLSETS: dict[str, tuple[str, str, frozenset[str]]] = {
         "get_activity_feed", "get_activity_summary",
     })),
     "billing": ("Plan & billing", "The current plan, other plans and what a downgrade would affect, payments, orders and top-ups.", frozenset({
-        "get_current_plan", "list_available_plans", "get_downgrade_impact", "list_payments", "list_orders", "list_quota_topups",
+        "get_current_plan", "list_available_plans", "get_downgrade_impact", "list_payments", "list_orders", "list_quota_topups", "check_plan_limit",
     })),
     "team": ("Team & roles", "Users, roles and invitations.", frozenset({
         "list_users", "get_user", "add_user", "remove_user", "update_user_role", "list_user_roles", "create_custom_role", "resend_user_invitation",

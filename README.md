@@ -186,6 +186,7 @@ Add the following configuration to your IDE's MCP settings:
 | `list_payments` | Read-only | The account's payment history: amount, date and status of each payment |
 | `list_orders` | Read-only | The account's orders (plan purchases, renewals and top-ups) and their status |
 | `list_quota_topups` | Read-only | Extra quota bought on top of the plan (e.g |
+| `check_plan_limit` | Read-only | Before creating something the plan counts: whether `count` more fit under a quota code, as the create will decide; allowed, limit (-1 = unlimited), used, remaining |
 
 ### Team
 

@@ -581,6 +581,30 @@ MORE_TOOLS: list[MoreTool] = [
         _get("payment/orders/", lambda a: {"page": a.get("page")}),
     ),
     MoreTool(
+        "check_plan_limit", "Check a plan limit",
+        "Before creating something the plan counts (QR codes, team members, domains…): whether the account may create "
+        "`count` more under quota `code`, decided exactly as the create itself will be (shared users and top-ups "
+        "included). Returns allowed, the limit (-1 = unlimited), how many are used and how many remain. Codes are the "
+        "plan's quota codenames, e.g. TOTAL_QR_CODES, DYNAMIC_QR_CODES, SHARED_USERS (see get_current_plan); an "
+        "unknown code is an error. Read-only: it creates nothing.",
+        "Account & billing", "plans/check-limit/",
+        _input(
+            {
+                "code": {"type": "string", "pattern": r"^[A-Z][A-Z0-9_]{0,49}$", "description": "The quota's codename, e.g. TOTAL_QR_CODES"},
+                "count": {"type": "integer", "minimum": 1, "maximum": 100000, "description": "How many would be created (default 1)"},
+            },
+            ("code",),
+        ),
+        _object({
+            "allowed": {"type": "boolean", "description": "Whether `count` more may be created now"},
+            "code": {"type": "string"},
+            "limit": {"type": "integer", "description": "The plan's limit including top-ups; -1 = unlimited"},
+            "used": {"type": "integer"},
+            "remaining": {"type": "integer", "description": "How many more fit; -1 = unlimited"},
+        }),
+        _get("plans/check-limit/", lambda a: {"code": a.get("code"), "count": a.get("count")}, ("code",)),
+    ),
+    MoreTool(
         "list_quota_topups", "List quota top-ups",
         "Extra quota bought on top of the plan (e.g. more QR codes or scans) and when each runs out.",
         "Account & billing", "plans/quota-topups/", _input(), _list_of(), _get("plans/quota-topups/"),
