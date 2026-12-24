@@ -13,13 +13,25 @@ CREATE_QR_PARAMS_SCHEMA = {
             "description": "Human-readable name for the QR code",
         },
         "category": {
-            "description": "QR code category ID (e.g. 1=Website URL, 7=vCard, 11=Google Map, 23=App Deep Link). Integer or string. See the info field's description for the full list of supported categories.",
+            "description": (
+                "The QR code's category: its id from get_qr_categories, or its name or slug (\"Website URL\", \"sms\", "
+                "\"calendar\"), which this server turns into the id. When talking to the user, call categories by name, "
+                "never by number. See the info field's description for what each category holds."
+            ),
             "oneOf": [{"type": "integer"}, {"type": "string"}],
         },
         "qr_type": {
             "type": "string",
             "enum": ["dy", "st"],
-            "description": "dy = Dynamic (content editable after creation); st = Static (fixed content)",
+            "description": (
+                "dy = Dynamic (content editable after creation, scans tracked); st = Static (content fixed in the code). "
+                "Each category allows Static only, Dynamic only, or both: get_qr_categories gives it per category as "
+                "allowed_qr_types (st = Static only, dy = Dynamic only, bt = both). Static-only in Scanova: Text, Email, "
+                "Phone, SMS, WiFi, vCard (contact card), Calendar, PayPal and Bitcoin (qcg-backend marks these schemas "
+                "static; the live list is the rule). Page categories (made with create_page) are Dynamic. "
+                "create_qr_code checks qr_type against the category before creating: a type the category doesn't allow "
+                "is refused with the rule, and a missing one is filled in when the category allows only one."
+            ),
         },
         "info": {
             "type": "string",

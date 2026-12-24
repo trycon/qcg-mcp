@@ -42,6 +42,7 @@ from qrcode import (
     use_create_page,
     validate_qr_info,
 )
+from qr_categories import prepare_create
 from tags import list_tags
 from users import (
     add_user,
@@ -229,25 +230,32 @@ def _create_qr_code_handler(arguments: dict, api_key: str) -> dict:
     ui_response.py:CONDITIONAL_UI_RULES), and needs this to pre-fill itself
     instead of the user re-typing everything from scratch.
     """
-    params = arguments.get("params") or {}
-    try:
-        category_id = int(params.get("category"))
-    except (TypeError, ValueError):
-        category_id = None
+    attempted = arguments.get("params") or {}
+    # The category by name/slug becomes its id, and qr_type is checked against the category's allowed types
+    # (live, qr_categories) before the API is called (F56/F57).
+    params, error = prepare_create(attempted, api_key)
+    if error:
+        return {**error, "attempted_params": attempted}
+    category_id = params.get("category")
     if category_id in PAGE_BUILDER_CATEGORIES:
-        return {"error": use_create_page(category_id), "attempted_params": params}
+        return {
+            "error": use_create_page(category_id),
+            "use_tool": "create_page",
+            "page_category": PAGE_BUILDER_CATEGORIES[category_id],
+            "attempted_params": attempted,
+        }
     if category_id in CATEGORIES_REQUIRING_SCANOVA_APP:
         return {
             "error": (
                 "This QR code category needs to be created via the Scanova application — "
                 f"visit {APP_BASE_URL} to create it there."
             ),
-            "attempted_params": params,
+            "attempted_params": attempted,
         }
 
     result = create_qr_code(params, api_key=api_key)
     if isinstance(result, dict) and not result.get("qrid"):
-        return {**result, "attempted_params": params}
+        return {**result, "attempted_params": attempted}
     return result
 
 

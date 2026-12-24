@@ -115,7 +115,11 @@ def list_mcp_tools():
         _tool(
             "get_qr_categories",
             "Get QR code categories",
-            "List available QR code categories (URL, vCard, WiFi, Document, Social Media, etc.)",
+            (
+                "List the account's QR code categories (Website URL, vCard, WiFi, SMS, Calendar, Document, etc.) with "
+                "id, name, slug and allowed_qr_types: st = Static only, dy = Dynamic only, bt = Static or Dynamic. "
+                "Use it to pick a category and a qr_type the category allows before proposing or creating a QR code."
+            ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             GET_QR_CATEGORIES_SCHEMA,
         ),
@@ -155,7 +159,13 @@ def list_mcp_tools():
                 "the form only appears automatically if this call fails, pre-filled with what was "
                 "attempted, so the user can fix and retry). "
                 "For categories you're unsure about, call get_qr_category_fields first to see the "
-                "expected `info` shape, and optionally validate_qr_info to check the payload before creating."
+                "expected `info` shape, and optionally validate_qr_info to check the payload before creating. "
+                "Some categories are Static only (e.g. Text, Email, Phone, SMS, WiFi, vCard, Calendar) and some Dynamic "
+                "only: pick a qr_type the category allows (get_qr_categories' allowed_qr_types); a mismatch is refused "
+                "before anything is created. Page types (Custom Page, Wedding, Coupon, Product, Event, Business Card, "
+                "Restaurant, Feedback, Real Estate) are made with create_page, never this tool: the answer then carries "
+                "use_tool \"create_page\" and page_category. Document, Social Media, Audio, Image, Link Page and GS1 "
+                "are made in the Scanova app."
             ),
             WRITE_TOOL_ANNOTATIONS_JSON,
             {"type": "object", "properties": {"params": CREATE_QR_PARAMS_SCHEMA}, "required": ["params"]},
