@@ -382,6 +382,10 @@ GET_ACCOUNT_STATS_OUTPUT = {
         "total_users": {"type": "integer"},
         "active_qr_codes": {"type": "integer"},
         "qr_code_counts": QR_CODE_COUNTS,
+        "shared_user_count": {
+            "type": ["integer", "null"],
+            "description": "Shared users on the account; null when this user may not see it (not 0)",
+        },
         **_ERROR,
     },
 }

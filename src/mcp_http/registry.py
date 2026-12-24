@@ -492,7 +492,8 @@ def list_mcp_tools():
                 "Retrieve account-level usage counters (total QR codes, scans, users, etc.). For how many QR codes "
                 "the account has, quote qr_code_counts. " + QR_COUNT_RULE + " total_qr_count, static_qr_count and "
                 "dynamic_qr_count are the plan-quota counts: they leave out drafts and GS1 codes, so use them only "
-                "for plan limits."
+                "for plan limits. shared_user_count is null for a shared user without permission to see the team: "
+                "say it isn't available to them, never 0."
             ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             ACCOUNT_STATS_SCHEMA,
