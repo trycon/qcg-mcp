@@ -546,6 +546,21 @@ GET_CURRENT_PLAN_OUTPUT = {
             },
         },
         "upcoming_plan": {"type": ["object", "null"]},
+        "qr_code_limits": {
+            "type": "object",
+            "description": "QR code caps by key total / dynamic / static (only those the plan has)",
+            "additionalProperties": {
+                "type": "object",
+                "properties": {
+                    "quota": {"type": "string", "description": "TOTAL_QR_CODES, DYNAMIC_QR_CODES or STATIC_QR_CODES"},
+                    "limit": {"type": ["integer", "null"], "description": "The cap; null when unlimited"},
+                    "unlimited": {"type": "boolean"},
+                    "used": {"type": ["integer", "null"], "description": "Codes counting against it (no drafts, no GS1)"},
+                    "remaining": {"type": ["integer", "null"]},
+                },
+            },
+        },
+        "qr_code_limits_note": {"type": "string"},
         **_ERROR,
     },
 }

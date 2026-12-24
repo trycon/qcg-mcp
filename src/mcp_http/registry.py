@@ -531,7 +531,12 @@ def list_mcp_tools():
         _tool(
             "get_current_plan",
             "Get current plan",
-            "Retrieve the account's active subscription plan — expiry, billing state, and the full quota list it grants",
+            (
+                "Retrieve the account's active subscription plan — expiry, billing state, and the full quota list it "
+                "grants. qr_code_limits sums up the QR code caps: total (TOTAL_QR_CODES, all codes together), dynamic "
+                "(DYNAMIC_QR_CODES) and static (STATIC_QR_CODES), each with limit, unlimited, used and remaining. Check "
+                "a \"limit reached\" message (even one the user pastes) against them before explaining it."
+            ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             GET_CURRENT_PLAN_SCHEMA,
         ),
