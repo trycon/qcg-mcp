@@ -240,7 +240,8 @@ def list_mcp_tools():
                 "Use the count field from the response for accurate totals — do not infer counts from page size alone. "
                 "Filter with qr_type (dy/st), status (active, inactive, draft), category (slug) and folder (id) instead "
                 "of reading pages. A page holds at most 20: pagination.next is the next page number (null on the last "
-                "page), so call again with page=next to see more. "
+                "page), so call again with page=next to see more. Each code carries category_name, qr_type_label, "
+                "status_label and readable dates (created_display…): show those to the user, not ids, dy/st or ISO dates. "
                 + QR_COUNT_RULE
             ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,

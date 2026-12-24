@@ -24,6 +24,7 @@ from functools import lru_cache
 
 from mcp_http.more_tools import MORE_TOOLS
 from mcp_http.page_tools import PAGE_TOOL_NAMES
+from mcp_http.readable import QR_RESULT_TOOLS, readable_qr
 
 # Map tool names to the Scanova API endpoint path (informational, not used for routing)
 _TOOL_ENDPOINTS = {
@@ -409,6 +410,8 @@ def normalize(raw, tool_name: str) -> dict:
             _expand_string_fields(r) if isinstance(r, dict) else r
             for r in results
         ]
+        if tool_name in QR_RESULT_TOOLS:
+            expanded = [readable_qr(r) for r in expanded]
         return {
             "ok": True,
             "status_code": 200,
@@ -432,7 +435,7 @@ def normalize(raw, tool_name: str) -> dict:
         "status_code": 200,
         "endpoint": endpoint,
         "request_id": None,
-        "data": _expand_string_fields(raw),
+        "data": readable_qr(_expand_string_fields(raw)) if tool_name in QR_RESULT_TOOLS else _expand_string_fields(raw),
         "pagination": None,
         "error": None,
     }

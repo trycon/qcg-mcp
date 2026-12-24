@@ -38,46 +38,44 @@ CREATE_QR_PARAMS_SCHEMA = {
             "description": (
                 "JSON string of QR content. The structure depends on the category.\n"
                 "\n"
-                "Simple object format (categories 1, 2, 3, 4, 5, 6, 10, 11):\n"
-                '  Website URL (cat 1):   {"type":"url","data":{"url":"https://example.com"}}\n'
-                '  Email (cat 2):         {"type":"email","data":{"to":"a@b.com","cc":"c@b.com","bcc":"d@b.com","subject":"Hi","body":"Hello"}}\n'
+                "Each line: category name (slug to pass as category) and its info. Simple object format:\n"
+                '  Website URL ("url"):         {"type":"url","data":{"url":"https://example.com"}}\n'
+                '  Email ("email"):             {"type":"email","data":{"to":"a@b.com","cc":"c@b.com","bcc":"d@b.com","subject":"Hi","body":"Hello"}}\n'
                 '                         to is required; cc, bcc, subject, body are optional.\n'
-                '  Text (cat 3):          {"type":"text","data":{"text":"Hello World"}}\n'
-                '  Phone (cat 4):         {"type":"phoneNumber","data":{"number":"7011472701"}}\n'
-                '  SMS (cat 5):           {"type":"sms","data":{"contactNumber":"7011472701","message":"Hello"}}\n'
-                '  WiFi (cat 6):          {"type":"wifi","data":{"ssid":"MyNet","password":"secret","authentication":"WPA"}}\n'
+                '  Text ("text"):               {"type":"text","data":{"text":"Hello World"}}\n'
+                '  Phone ("phoneNumber"):       {"type":"phoneNumber","data":{"number":"7011472701"}}\n'
+                '  SMS ("sms"):                 {"type":"sms","data":{"contactNumber":"7011472701","message":"Hello"}}\n'
+                '  WiFi ("wifi"):               {"type":"wifi","data":{"ssid":"MyNet","password":"secret","authentication":"WPA"}}\n'
                 '                         authentication values: WPA | WPA2 | WEP | none\n'
-                '  App Store (cat 10):    {"type":"appStore","data":[{"type":"playStore","url":"https://play.google.com/store/apps/details?id=com.example"},{"type":"appleStore","url":"https://apps.apple.com/app/id123456789"}]}\n'
-                '  Google Map (cat 11):   {"type":"map","data":{"provider":"google","latitude":28.6139,"longitude":77.2090,"placeId":"ChIJL_P_CXMEDTkRs_FGKBLBFBE","placeName":"New Delhi, India"}}\n'
+                '  App Store ("appStore"):      {"type":"appStore","data":[{"type":"playStore","url":"https://play.google.com/store/apps/details?id=com.example"},{"type":"appleStore","url":"https://apps.apple.com/app/id123456789"}]}\n'
+                '  Google Map ("map"):          {"type":"map","data":{"provider":"google","latitude":28.6139,"longitude":77.2090,"placeId":"ChIJL_P_CXMEDTkRs_FGKBLBFBE","placeName":"New Delhi, India"}}\n'
                 '  Calendar ("calendar"): {"type":"calendar","data":{"name":"Team offsite","startDate":"2027-01-15T09:00:00","endDate":"2027-01-15T17:00:00","location":"Main hall","description":"Planning day","timeZone":"Asia/Kolkata"}}\n'
                 "                         name and startDate required; Static only. An event people add to their calendar "
                 "(give category \"calendar\"; its id varies by account) — not the Event page.\n"
                 "\n"
-                "IMPORTANT: categories 2 and 3 were swapped from an earlier version of this "
-                "description — category 2 is Email, category 3 is Text. Also note the field "
-                "names above: Email uses data.to (NOT data.email), Phone uses data.number (NOT "
+                "IMPORTANT: note the field names above: Email uses data.to (NOT data.email), Phone uses data.number (NOT "
                 "data.phone/data.contactNumber), SMS uses data.contactNumber (NOT data.phone).\n"
                 "\n"
-                "vCard (cat 7) — info is a JSON ARRAY of page-builder sections, NOT a flat "
+                "vCard (\"vcard\") — info is a JSON ARRAY of page-builder sections, NOT a flat "
                 "\"vcard\" object:\n"
                 '  [{"type":"profile_info","data":{"name":"John Doe","title":"Engineer","company":"Acme Inc"}},'
                 '{"type":"contact_details","data":{"emails":[{"email":"john@example.com"}],"phoneNumbers":[{"phoneNumber":"7011472701"}]}}]\n'
                 "\n"
-                "App Deep Link (cat 23) — info IS the JSON ARRAY of typed sections directly (NO "
+                "App Deep Link (\"appDeepLink\") — info IS the JSON ARRAY of typed sections directly (NO "
                 "outer {type,data} wrapper). intentUri (at least one of android/ios) and fallback "
                 "are BOTH required; appStore is always optional:\n"
                 '  [{"type":"intentUri","data":[{"type":"android","uri":"myapp://open/screen/123"},{"type":"ios","uri":"myapp://open/screen/123"}]},'
                 '{"type":"appStore","data":[{"type":"playStore","url":"https://play.google.com/store/apps/details?id=com.example"},{"type":"appleStore","url":"https://apps.apple.com/app/id123456789"}]},'
                 '{"type":"fallback","data":{"url":"https://example.com/download"}}]\n'
                 "\n"
-                "Page categories 9, 14, 17, 18, 20, 24, 25, 26, 27 and 44 (Custom Page, Wedding, "
-                "Coupon, Product, Event, Business Card, Restaurant, Feedback, Real Estate) are made "
+                "Page categories (Custom Page, Wedding, Coupon, Product, Event, Business Card, "
+                "Restaurant, Feedback, Real Estate) are made "
                 "with create_page, not create_qr_code: use create_page with its category slug "
                 "(dynamicText, wedding, coupon, product, event, businessCard, restaurant, feedback, "
                 "realEstate).\n"
-                "Categories 13, 15, 16, 19, 28 and 31 (Document, Social Media, Audio, Image, Link "
-                "Page, GS1) are BLOCKED by this server — calling create_qr_code with one of these "
-                f"category IDs returns a message telling the user to create it via {APP_BASE_URL} "
+                "Document, Social Media, Audio, Image, Link Page and GS1 are BLOCKED by this "
+                "server — calling create_qr_code with one of these categories returns a message "
+                f"telling the user to create it via {APP_BASE_URL} "
                 "instead. Don't attempt to construct info for these; tell the user to use the Scanova app.\n"
                 "For any other category not listed above, call get_qr_category_fields to look up "
                 "the correct info schema before attempting create_qr_code."
