@@ -95,6 +95,21 @@ CREATE_QR_PARAMS_SCHEMA = {
             "type": "string",
             "description": "Optional expiration timestamp (ISO 8601, e.g. 2025-12-31T23:59:59+05:30)",
         },
+        "activate_on": {
+            "type": "string",
+            "description": (
+                "Optional scheduled start (ISO 8601, e.g. 2027-01-15T09:00:00): the QR code shows its content only from "
+                "then on; before it, scanners see activate_on_text"
+            ),
+        },
+        "activate_on_timezone": {
+            "type": "string",
+            "description": "Timezone of activate_on (e.g. Asia/Kolkata); the account's timezone if left out",
+        },
+        "activate_on_text": {
+            "type": "string",
+            "description": "HTML shown to scanners before activate_on",
+        },
         "folder": {
             "type": "integer",
             "description": "Optional: put the new QR code in this folder, by its id (from list_folders)",
@@ -144,6 +159,21 @@ UPDATE_QR_PARAMS_SCHEMA = {
         "expire_on": {
             "type": "string",
             "description": "Expiration timestamp (ISO 8601)",
+        },
+        "activate_on": {
+            "type": "string",
+            "description": (
+                "Scheduled start (ISO 8601, e.g. 2027-01-15T09:00:00): the QR code shows its content only from "
+                "then on; before it, scanners see activate_on_text"
+            ),
+        },
+        "activate_on_timezone": {
+            "type": "string",
+            "description": "Timezone of activate_on (e.g. Asia/Kolkata); the account's timezone if left out",
+        },
+        "activate_on_text": {
+            "type": "string",
+            "description": "HTML shown to scanners before activate_on",
         },
         "expire_on_text": {
             "type": "string",
@@ -962,6 +992,26 @@ LIST_QR_CODES_INPUT_SCHEMA = {
                 "Filter by content type: true = Pages only, false = QR Codes only. "
                 "Omit to list everything (QR codes and Pages combined)."
             ),
+        },
+        "qr_type": {
+            "type": "string",
+            "enum": ["dy", "st"],
+            "description": "Only Dynamic (dy) or only Static (st) QR codes. Use it to answer \"which of my codes are static\".",
+        },
+        "status": {
+            "type": "string",
+            "description": (
+                "Only codes in this state: active, inactive or draft (never-published page-builder codes), or several "
+                "comma-separated (\"active,inactive\")"
+            ),
+        },
+        "category": {
+            "type": "string",
+            "description": "Only codes of these categories, by slug (from get_qr_categories), comma-separated, e.g. \"vcard,sms\"",
+        },
+        "folder": {
+            "type": "integer",
+            "description": "Only codes in this folder, by its id (from list_folders)",
         },
     },
 }

@@ -24,3 +24,25 @@ def test_limit_above_cap_is_clamped_to_twenty():
 
 def test_no_arguments_returns_none():
     assert _list_qr_params({}) is None
+
+
+def test_type_status_category_folder_filters_map_to_the_api():
+    """F5: qr_type is the API's `type` filter; status/category/folder pass through (qcg-backend QRCodeFilter)."""
+    params = _list_qr_params({"qr_type": "st", "status": "active,inactive", "category": "vcard,sms", "folder": 7})
+    assert params == {"type": "st", "status": "active,inactive", "category": "vcard,sms", "folder": 7}
+
+
+def test_status_filter_skips_the_drafts_split(monkeypatch):
+    import mcp_http.dispatcher as dispatcher
+
+    monkeypatch.setattr(dispatcher, "list_qr_codes", lambda params, api_key: {"count": 3, "results": []})
+    monkeypatch.setattr(dispatcher, "draft_count", lambda *a: (_ for _ in ()).throw(AssertionError("not called")))
+    out = dispatcher._list_qr_codes_handler({"status": "active"}, api_key="k")
+    assert out == {"count": 3, "results": []}
+
+
+def test_activation_date_is_documented_for_create_and_update():
+    from mcp_http.schemas import CREATE_QR_PARAMS_SCHEMA, UPDATE_QR_PARAMS_SCHEMA
+
+    for schema in (CREATE_QR_PARAMS_SCHEMA, UPDATE_QR_PARAMS_SCHEMA):
+        assert {"activate_on", "activate_on_timezone", "activate_on_text"} <= set(schema["properties"])

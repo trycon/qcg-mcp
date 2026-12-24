@@ -289,6 +289,12 @@ def _list_qr_params(arguments: dict) -> dict | None:
         qr_params["search"] = arguments["search"]
     if arguments.get("is_page") is not None:
         qr_params["is_page"] = arguments["is_page"]
+    # F5: the API's own list filters (qcg-backend QRCodeFilter): qr_type is its `type`.
+    if arguments.get("qr_type"):
+        qr_params["type"] = arguments["qr_type"]
+    for key in ("status", "category", "folder"):
+        if arguments.get(key) not in (None, ""):
+            qr_params[key] = arguments[key]
     return qr_params or None
 
 
@@ -297,7 +303,8 @@ def _list_qr_codes_handler(arguments: dict, api_key: str):
     of the matching codes are drafts (analytics.QR_COUNT_RULE)."""
     params = _list_qr_params(arguments)
     out = list_qr_codes(params, api_key=api_key)
-    if isinstance(out, dict) and isinstance(out.get("count"), int):
+    # With a status filter the drafts split would count drafts outside it (draft_count sets its own status).
+    if isinstance(out, dict) and isinstance(out.get("count"), int) and not (params or {}).get("status"):
         filters = {k: v for k, v in (params or {}).items() if k not in ("page", "page_size")}
         drafts = draft_count(api_key, filters)
         if drafts is not None:

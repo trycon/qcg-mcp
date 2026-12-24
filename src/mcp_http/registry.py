@@ -238,6 +238,9 @@ def list_mcp_tools():
                 "List QR codes and/or Pages in the account. By default returns all items (QR codes + Pages combined). "
                 "Use is_page=false to list only QR Codes, or is_page=true to list only Pages. "
                 "Use the count field from the response for accurate totals — do not infer counts from page size alone. "
+                "Filter with qr_type (dy/st), status (active, inactive, draft), category (slug) and folder (id) instead "
+                "of reading pages. A page holds at most 20: pagination.next is the next page number (null on the last "
+                "page), so call again with page=next to see more. "
                 + QR_COUNT_RULE
             ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
