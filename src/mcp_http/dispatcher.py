@@ -357,7 +357,7 @@ _DISPATCH = {
     "get_qr_categories": lambda a, k: get_qr_categories(
         view_type=a.get("view_type", "all"), api_key=k
     ),
-    "get_qr_category_fields": lambda a, k: get_qr_category_fields(a.get("category")),
+    "get_qr_category_fields": lambda a, k: get_qr_category_fields(a.get("category"), api_key=k),
     "validate_qr_info": lambda a, k: validate_qr_info(
         category=a.get("category"), info=a.get("info"), api_key=k
     ),

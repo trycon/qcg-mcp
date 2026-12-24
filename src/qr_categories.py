@@ -117,6 +117,11 @@ def prepare_create(params: dict, api_key: str | None):
         return params, None
     cid, row = resolve_category(params["category"], api_key)
     if cid is None:
+        if live_categories(api_key) is None:
+            return params, field_error(
+                "category",
+                f"Couldn't look up the id of category {params['category']!r} right now: give its id from get_qr_categories.",
+            )
         return params, field_error(
             "category",
             f"Unknown QR code category: {params['category']!r}. Call get_qr_categories to see the account's categories.",

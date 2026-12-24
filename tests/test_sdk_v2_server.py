@@ -78,7 +78,8 @@ _REWRITTEN = {
 }
 # Re-described only: get_qr_analytics points at top_qr_codes_by_scans for ranking the whole account;
 # delete_qr_code says the code moves to the Trash (QCG-21110), as the API does.
-_REDESCRIBED = {"get_qr_analytics", "delete_qr_code"}
+# get_qr_categories names allowed_qr_types (Static/Dynamic only, F56); get_current_plan its QR code limits (F82).
+_REDESCRIBED = {"get_qr_analytics", "delete_qr_code", "get_qr_categories", "get_current_plan"}
 
 
 def test_tools_list_matches_the_pre_upgrade_server_on_both_eras():

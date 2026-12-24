@@ -49,6 +49,9 @@ CREATE_QR_PARAMS_SCHEMA = {
                 '                         authentication values: WPA | WPA2 | WEP | none\n'
                 '  App Store (cat 10):    {"type":"appStore","data":[{"type":"playStore","url":"https://play.google.com/store/apps/details?id=com.example"},{"type":"appleStore","url":"https://apps.apple.com/app/id123456789"}]}\n'
                 '  Google Map (cat 11):   {"type":"map","data":{"provider":"google","latitude":28.6139,"longitude":77.2090,"placeId":"ChIJL_P_CXMEDTkRs_FGKBLBFBE","placeName":"New Delhi, India"}}\n'
+                '  Calendar ("calendar"): {"type":"calendar","data":{"name":"Team offsite","startDate":"2027-01-15T09:00:00","endDate":"2027-01-15T17:00:00","location":"Main hall","description":"Planning day","timeZone":"Asia/Kolkata"}}\n'
+                "                         name and startDate required; Static only. An event people add to their calendar "
+                "(give category \"calendar\"; its id varies by account) — not the Event page.\n"
                 "\n"
                 "IMPORTANT: categories 2 and 3 were swapped from an earlier version of this "
                 "description — category 2 is Email, category 3 is Text. Also note the field "
@@ -228,7 +231,7 @@ GET_QR_CATEGORY_FIELDS_SCHEMA = {
     "type": "object",
     "properties": {
         "category": {
-            "description": "QR code category ID to look up (e.g. 1=Website URL, 24=Business Card). Omit to list all categories.",
+            "description": "The category to look up: its id, name or slug (e.g. \"Website URL\", \"sms\", \"calendar\"). Omit to list all categories.",
             "oneOf": [{"type": "integer"}, {"type": "string"}],
         },
     },

@@ -597,20 +597,64 @@ QR_CATEGORY_FIELDS = {
          "notes": "Not documented in the Scanova API reference yet. Use validate_qr_info to check a payload before creating."},
 }
 
+# Categories whose id exists only in the account's category table (qcg-backend ships no fixture for them), keyed by
+# slug: get_qr_category_fields and create_qr_code find the id in get_qr_categories at call time (qr_categories).
+# Calendar (F58): qcg-backend qr_manager/json_schema/categories/calendar.json ("Static QR category") and its
+# vCalendar encoder (utils._encode_static_calendar). Not the Event page (20), which is a landing page.
+QR_CATEGORY_FIELDS_BY_SLUG = {
+    "calendar": {
+        "name": "Calendar", "slug": "calendar", "documented": True,
+        "info_example": {"type": "calendar", "data": {
+            "name": "Team offsite", "startDate": "2027-01-15T09:00:00", "endDate": "2027-01-15T17:00:00",
+            "location": "Main hall, Pune", "description": "Planning day", "timeZone": "Asia/Kolkata",
+        }},
+        "notes": (
+            "A calendar event people add to their phone's calendar when they scan (not the Event page, which is made "
+            "with create_page). Simple object. Required: data.name, data.startDate. Optional: data.endDate, "
+            "data.location, data.description, data.timeZone. Dates ISO 8601. Static only. In create_qr_code give "
+            "category \"calendar\" (or its id from get_qr_categories)."
+        ),
+    },
+}
 
-def get_qr_category_fields(category=None):
+
+def get_qr_category_fields(category=None, api_key=None):
     """
-    Static reference (no API call) describing the `info` JSON shape required
-    for a QR code category, so a caller doesn't have to guess it before
-    calling create_qr_code/update_qr_code. Omit `category` to list all of them.
+    Static reference (no API call for most categories) describing the `info`
+    JSON shape required for a QR code category, so a caller doesn't have to
+    guess it before calling create_qr_code/update_qr_code. Omit `category` to
+    list all of them. `category` is an id, or a slug/name ("calendar", "SMS");
+    a category known only by slug (QR_CATEGORY_FIELDS_BY_SLUG) gets its id from
+    the account's category list when api_key is given.
     """
+    from qr_categories import live_categories  # qr_categories imports this module
+
+    rows = live_categories(api_key) or []
+
+    def by_slug(slug):
+        entry = QR_CATEGORY_FIELDS_BY_SLUG[slug]
+        row = next((r for r in rows if r.get("slug") == slug), None)
+        return {**({"id": row["id"]} if row else {}), **entry}
+
     if category is None:
-        return {"categories": {key: _category_entry(key) for key in QR_CATEGORY_FIELDS}}
+        return {"categories": {
+            **{key: _category_entry(key) for key in QR_CATEGORY_FIELDS},
+            **{slug: by_slug(slug) for slug in QR_CATEGORY_FIELDS_BY_SLUG},
+        }}
     try:
         key = int(category)
     except (TypeError, ValueError):
-        return field_error("category", f"Must be a numeric QR category ID, got: {category!r}")
+        text = str(category).strip().lower()
+        slug = next((s for s, e in QR_CATEGORY_FIELDS_BY_SLUG.items() if text in (s.lower(), e["name"].lower())), None)
+        if slug:
+            return {"category": slug, **by_slug(slug)}
+        key = next((k for k, e in QR_CATEGORY_FIELDS.items() if text in (e["slug"].lower(), e["name"].lower())), None)
+        if key is None:
+            return field_error("category", f"Unknown category: {category!r}. Call get_qr_categories or get_qr_category_fields with no arguments to see the categories.")
     if key not in QR_CATEGORY_FIELDS:
+        row = next((r for r in rows if r["id"] == key), None)
+        if row and row.get("slug") in QR_CATEGORY_FIELDS_BY_SLUG:
+            return {"category": key, **by_slug(row["slug"])}
         return field_error("category", f"Unknown category ID: {key}. Call get_qr_categories or get_qr_category_fields with no arguments to see valid IDs.")
     return {"category": key, **_category_entry(key)}
 
