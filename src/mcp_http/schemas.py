@@ -95,6 +95,28 @@ CREATE_QR_PARAMS_SCHEMA = {
             "type": "string",
             "description": "Optional expiration timestamp (ISO 8601, e.g. 2025-12-31T23:59:59+05:30)",
         },
+        "folder": {
+            "type": "integer",
+            "description": "Optional: put the new QR code in this folder, by its id (from list_folders)",
+        },
+        "tags": {
+            "description": (
+                "Optional tags, as a list of tag names ([\"menu\", \"summer\"]) or a comma-separated string; new names "
+                "become new tags. Needs the tag permission on shared accounts."
+            ),
+            "oneOf": [{"type": "array", "items": {"type": "string"}}, {"type": "string"}],
+        },
+        "url_hash": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 64,
+            "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9_-]*[a-zA-Z0-9])?$",
+            "description": (
+                "Optional custom short-link ending (slug) of a Dynamic QR code, e.g. \"summer-menu\" for "
+                "scnv.io/summer-menu. Scanova's rule: 3 to 64 characters, letters, digits, - and _ only, starting and "
+                "ending with a letter or digit; reserved words and slugs already taken are refused."
+            ),
+        },
     },
     "required": ["name", "category", "qr_type", "info"],
     "additionalProperties": True,

@@ -106,8 +106,13 @@ def _download_result(resp, qrid: str, default_type: str) -> dict:
 
 
 def _json_fields(params: dict) -> dict:
-    """info and pattern_info are JSON strings in the API: serialize them when given as an object or list."""
-    return {**params, **{k: json.dumps(params[k]) for k in ("info", "pattern_info") if isinstance(params.get(k), (dict, list))}}
+    """info and pattern_info are JSON strings in the API: serialize them when given as an object or list. tags is a
+    comma-separated string in the API (QRCodeSerializer.tags is a CharField; a JSON list fails with "Not a valid
+    string."): a list of tag names is joined (F60)."""
+    out = {**params, **{k: json.dumps(params[k]) for k in ("info", "pattern_info") if isinstance(params.get(k), (dict, list))}}
+    if isinstance(params.get("tags"), list):
+        out["tags"] = ",".join(str(t).strip() for t in params["tags"] if str(t).strip())
+    return out
 
 
 def get_qr_id_from_user():
