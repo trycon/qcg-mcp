@@ -446,8 +446,9 @@ QR_CATEGORY_FIELDS = {
             }},
         ],
         "notes": (
-            "info must be a JSON ARRAY of page-builder-style sections — confirmed via qcg-frontend's "
-            "dynamic-v-card component and a literal example found in its source (there is no bare "
+            "Static only (not a page; Business Card is the page type). "
+            "info must be a JSON ARRAY of profile/contact sections — matches qcg-backend's "
+            "json_schema/categories/examples/vCard.json (there is no bare "
             "\"vcard\" type; the array elements' types come from ['profile_info', 'contact_details'], "
             "confirmed by a live validation error). profile_info.data: name, title, company (all "
             "optional, no explicit required field found). contact_details.data: emails (array of "
