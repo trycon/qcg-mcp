@@ -8,10 +8,12 @@ _BASE = SCANOVA_BASE_URL.rstrip("/")
 # The plan quotas that cap QR codes (qcg-backend plans/checks.py _QR_COUNT_QUOTAS): TOTAL_QR_CODES caps all codes
 # together, DYNAMIC_QR_CODES / STATIC_QR_CODES each type; a plan has the total, the per-type pair, or both. Each maps
 # to its key in qr_code_limits and the auth/stats counter of codes that use it (drafts and GS1 codes excluded).
+# The account_* counters are the whole account's (qcg-backend #3719): total/static/dynamic_qr_count follow a
+# sub-user's access, but plan limits apply to the account. A backend without them leaves used/remaining unknown.
 QR_LIMIT_QUOTAS = {
-    "TOTAL_QR_CODES": ("total", "total_qr_count"),
-    "DYNAMIC_QR_CODES": ("dynamic", "dynamic_qr_count"),
-    "STATIC_QR_CODES": ("static", "static_qr_count"),
+    "TOTAL_QR_CODES": ("total", "account_qr_count"),
+    "DYNAMIC_QR_CODES": ("dynamic", "account_dynamic_qr_count"),
+    "STATIC_QR_CODES": ("static", "account_static_qr_count"),
 }
 QR_LIMITS_NOTE = (
     "qr_code_limits: the plan's QR code caps. total (TOTAL_QR_CODES) caps all codes together; dynamic "
