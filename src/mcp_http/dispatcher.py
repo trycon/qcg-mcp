@@ -42,6 +42,7 @@ from qrcode import (
     use_create_page,
     validate_qr_info,
 )
+from qr_categories import prepare_create
 from tags import list_tags
 from users import (
     add_user,
@@ -229,25 +230,32 @@ def _create_qr_code_handler(arguments: dict, api_key: str) -> dict:
     ui_response.py:CONDITIONAL_UI_RULES), and needs this to pre-fill itself
     instead of the user re-typing everything from scratch.
     """
-    params = arguments.get("params") or {}
-    try:
-        category_id = int(params.get("category"))
-    except (TypeError, ValueError):
-        category_id = None
+    attempted = arguments.get("params") or {}
+    # The category by name/slug becomes its id, and qr_type is checked against the category's allowed types
+    # (live, qr_categories) before the API is called (F56/F57).
+    params, error = prepare_create(attempted, api_key)
+    if error:
+        return {**error, "attempted_params": attempted}
+    category_id = params.get("category")
     if category_id in PAGE_BUILDER_CATEGORIES:
-        return {"error": use_create_page(category_id), "attempted_params": params}
+        return {
+            "error": use_create_page(category_id),
+            "use_tool": "create_page",
+            "page_category": PAGE_BUILDER_CATEGORIES[category_id],
+            "attempted_params": attempted,
+        }
     if category_id in CATEGORIES_REQUIRING_SCANOVA_APP:
         return {
             "error": (
                 "This QR code category needs to be created via the Scanova application — "
                 f"visit {APP_BASE_URL} to create it there."
             ),
-            "attempted_params": params,
+            "attempted_params": attempted,
         }
 
     result = create_qr_code(params, api_key=api_key)
     if isinstance(result, dict) and not result.get("qrid"):
-        return {**result, "attempted_params": params}
+        return {**result, "attempted_params": attempted}
     return result
 
 
@@ -281,6 +289,12 @@ def _list_qr_params(arguments: dict) -> dict | None:
         qr_params["search"] = arguments["search"]
     if arguments.get("is_page") is not None:
         qr_params["is_page"] = arguments["is_page"]
+    # F5: the API's own list filters (qcg-backend QRCodeFilter): qr_type is its `type`.
+    if arguments.get("qr_type"):
+        qr_params["type"] = arguments["qr_type"]
+    for key in ("status", "category", "folder"):
+        if arguments.get(key) not in (None, ""):
+            qr_params[key] = arguments[key]
     return qr_params or None
 
 
@@ -289,7 +303,8 @@ def _list_qr_codes_handler(arguments: dict, api_key: str):
     of the matching codes are drafts (analytics.QR_COUNT_RULE)."""
     params = _list_qr_params(arguments)
     out = list_qr_codes(params, api_key=api_key)
-    if isinstance(out, dict) and isinstance(out.get("count"), int):
+    # With a status filter the drafts split would count drafts outside it (draft_count sets its own status).
+    if isinstance(out, dict) and isinstance(out.get("count"), int) and not (params or {}).get("status"):
         filters = {k: v for k, v in (params or {}).items() if k not in ("page", "page_size")}
         drafts = draft_count(api_key, filters)
         if drafts is not None:
@@ -349,7 +364,7 @@ _DISPATCH = {
     "get_qr_categories": lambda a, k: get_qr_categories(
         view_type=a.get("view_type", "all"), api_key=k
     ),
-    "get_qr_category_fields": lambda a, k: get_qr_category_fields(a.get("category")),
+    "get_qr_category_fields": lambda a, k: get_qr_category_fields(a.get("category"), api_key=k),
     "validate_qr_info": lambda a, k: validate_qr_info(
         category=a.get("category"), info=a.get("info"), api_key=k
     ),

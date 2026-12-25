@@ -115,7 +115,11 @@ def list_mcp_tools():
         _tool(
             "get_qr_categories",
             "Get QR code categories",
-            "List available QR code categories (URL, vCard, WiFi, Document, Social Media, etc.)",
+            (
+                "List the account's QR code categories (Website URL, vCard, WiFi, SMS, Calendar, Document, etc.) with "
+                "id, name, slug and allowed_qr_types: st = Static only, dy = Dynamic only, bt = Static or Dynamic. "
+                "Use it to pick a category and a qr_type the category allows before proposing or creating a QR code."
+            ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             GET_QR_CATEGORIES_SCHEMA,
         ),
@@ -155,7 +159,13 @@ def list_mcp_tools():
                 "the form only appears automatically if this call fails, pre-filled with what was "
                 "attempted, so the user can fix and retry). "
                 "For categories you're unsure about, call get_qr_category_fields first to see the "
-                "expected `info` shape, and optionally validate_qr_info to check the payload before creating."
+                "expected `info` shape, and optionally validate_qr_info to check the payload before creating. "
+                "Some categories are Static only (e.g. Text, Email, Phone, SMS, WiFi, vCard, Calendar) and some Dynamic "
+                "only: pick a qr_type the category allows (get_qr_categories' allowed_qr_types); a mismatch is refused "
+                "before anything is created. Page types (Custom Page, Wedding, Coupon, Product, Event, Business Card, "
+                "Restaurant, Feedback, Real Estate) are made with create_page, never this tool: the answer then carries "
+                "use_tool \"create_page\" and page_category. Document, Social Media, Audio, Image, Link Page and GS1 "
+                "are made in the Scanova app."
             ),
             WRITE_TOOL_ANNOTATIONS_JSON,
             {"type": "object", "properties": {"params": CREATE_QR_PARAMS_SCHEMA}, "required": ["params"]},
@@ -228,6 +238,10 @@ def list_mcp_tools():
                 "List QR codes and/or Pages in the account. By default returns all items (QR codes + Pages combined). "
                 "Use is_page=false to list only QR Codes, or is_page=true to list only Pages. "
                 "Use the count field from the response for accurate totals — do not infer counts from page size alone. "
+                "Filter with qr_type (dy/st), status (active, inactive, draft), category (slug) and folder (id) instead "
+                "of reading pages. A page holds at most 20: pagination.next is the next page number (null on the last "
+                "page), so call again with page=next to see more. Each code carries category_name, qr_type_label, "
+                "status_label and readable dates (created_display…): show those to the user, not ids, dy/st or ISO dates. "
                 + QR_COUNT_RULE
             ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
@@ -478,7 +492,8 @@ def list_mcp_tools():
                 "Retrieve account-level usage counters (total QR codes, scans, users, etc.). For how many QR codes "
                 "the account has, quote qr_code_counts. " + QR_COUNT_RULE + " total_qr_count, static_qr_count and "
                 "dynamic_qr_count are the plan-quota counts: they leave out drafts and GS1 codes, so use them only "
-                "for plan limits."
+                "for plan limits. shared_user_count is null for a shared user without permission to see the team: "
+                "say it isn't available to them, never 0."
             ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             ACCOUNT_STATS_SCHEMA,
@@ -517,7 +532,12 @@ def list_mcp_tools():
         _tool(
             "get_current_plan",
             "Get current plan",
-            "Retrieve the account's active subscription plan — expiry, billing state, and the full quota list it grants",
+            (
+                "Retrieve the account's active subscription plan — expiry, billing state, and the full quota list it "
+                "grants. qr_code_limits sums up the QR code caps: total (TOTAL_QR_CODES, all codes together), dynamic "
+                "(DYNAMIC_QR_CODES) and static (STATIC_QR_CODES), each with limit, unlimited, used and remaining. Check "
+                "a \"limit reached\" message (even one the user pastes) against them before explaining it."
+            ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             GET_CURRENT_PLAN_SCHEMA,
         ),

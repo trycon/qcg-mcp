@@ -41,6 +41,16 @@ def _http_client():
     _client = None
 
 
+@pytest.fixture(autouse=True)
+def _no_live_categories(monkeypatch):
+    """create_qr_code reads the account's categories (qr_categories) before calling the API. Tests never reach the
+    real API: the list reads as unavailable unless a test sets its own."""
+    import qr_categories
+
+    qr_categories._cache.clear()
+    monkeypatch.setattr(qr_categories, "_fetch", lambda api_key: {"error": "offline in tests", "status_code": 503})
+
+
 def post(body: dict, headers: dict | None = None):
     assert _client is not None
     return _client.post("/mcp", json=body, headers=headers or {})

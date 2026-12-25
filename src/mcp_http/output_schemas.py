@@ -12,8 +12,14 @@ _QR_OBJECT = {
     "properties": {
         "qrid": {"type": "string", "description": "Unique QR code identifier"},
         "name": {"type": "string", "description": "Display name of the QR code"},
-        "category": {"type": "integer", "description": "QR code category ID (1=URL, 11=vCard, etc.)"},
+        "category": {"type": ["integer", "object"], "description": "The category: its id, or the API's category object"},
+        "category_id": {"type": "integer", "description": "The category's id, for follow-up calls"},
+        "category_name": {"type": "string", "description": "The category's name: say this to the user, never the id"},
         "qr_type": {"type": "string", "enum": ["dy", "st"], "description": "Dynamic or static"},
+        "qr_type_label": {"type": "string", "enum": ["Dynamic", "Static"], "description": "qr_type in words"},
+        "status_label": {"type": "string", "enum": ["Draft", "Active", "Inactive"], "description": "State in words"},
+        "created_display": {"type": "string", "description": "created as a readable date, e.g. 24 Dec 2026, 14:05 UTC"},
+        "modified_display": {"type": "string", "description": "modified as a readable date"},
         "status": {"type": "string", "enum": ["active", "inactive"], "description": "Activation status"},
         # The API sends these as JSON strings; the normalizer returns them parsed (an object, or a list such as []).
         "info": {"type": ["object", "array", "string"], "description": "Payload data (type + data fields)"},
@@ -376,6 +382,10 @@ GET_ACCOUNT_STATS_OUTPUT = {
         "total_users": {"type": "integer"},
         "active_qr_codes": {"type": "integer"},
         "qr_code_counts": QR_CODE_COUNTS,
+        "shared_user_count": {
+            "type": ["integer", "null"],
+            "description": "Shared users on the account; null when this user may not see it (not 0)",
+        },
         **_ERROR,
     },
 }
@@ -540,6 +550,21 @@ GET_CURRENT_PLAN_OUTPUT = {
             },
         },
         "upcoming_plan": {"type": ["object", "null"]},
+        "qr_code_limits": {
+            "type": "object",
+            "description": "QR code caps by key total / dynamic / static (only those the plan has)",
+            "additionalProperties": {
+                "type": "object",
+                "properties": {
+                    "quota": {"type": "string", "description": "TOTAL_QR_CODES, DYNAMIC_QR_CODES or STATIC_QR_CODES"},
+                    "limit": {"type": ["integer", "null"], "description": "The cap; null when unlimited"},
+                    "unlimited": {"type": "boolean"},
+                    "used": {"type": ["integer", "null"], "description": "Codes counting against it (no drafts, no GS1)"},
+                    "remaining": {"type": ["integer", "null"]},
+                },
+            },
+        },
+        "qr_code_limits_note": {"type": "string"},
         **_ERROR,
     },
 }
