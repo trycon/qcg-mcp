@@ -670,6 +670,8 @@ def get_qr_category_fields(category=None, api_key=None):
 PAGE_BUILDER_CATEGORIES = {
     9: "dynamicText", 14: "wedding", 17: "coupon", 18: "product", 20: "event",
     24: "businessCard", 25: "restaurant", 26: "feedback", 27: "realEstate", 44: "restaurant",
+    # The builder's document and audio pages and its social media page (Scova cross-check, 30 Dec 2026).
+    13: "document", 15: "sMedia", 16: "audio",
 }
 
 

@@ -4,6 +4,12 @@ from config import APP_BASE_URL
 
 from mcp_http.more_tools import ANALYTICS_DEFAULT_DAYS, ANALYTICS_LIMITS, ANALYTICS_MAX_QR_CODES, analytics_date
 
+# qcg-backend qr_manager/validators.py USER_SLUG_RESERVED_WORDS: endings a user can't pick.
+SLUG_RESERVED_WORDS = [
+    "api", "collect", "form", "preview", "wallet", "assets", "brand", "images", "pdfjs",
+    "admin", "login", "logout", "signup", "register", "app", "settings", "help", "support", "account", "dashboard",
+]
+
 CREATE_QR_PARAMS_SCHEMA = {
     "type": "object",
     "description": "Scanova API create payload (POST /qr/). See https://docs.scanova.io/api-reference/endpoint/qr_manager/create",
@@ -121,13 +127,18 @@ CREATE_QR_PARAMS_SCHEMA = {
         },
         "url_hash": {
             "type": "string",
-            "minLength": 3,
-            "maxLength": 64,
+            # The app's rule (short-url-field.tsx: 4–50) and the backend's (DynamicUrlObject.save: at least 4 on the
+            # platform domain; validators.py slug_policy_error: letter or digit at both ends, USER_SLUG_RESERVED_WORDS).
+            "minLength": 4,
+            "maxLength": 50,
             "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9_-]*[a-zA-Z0-9])?$",
+            # Reserved, whatever the case (the backend compares lowercased).
+            "not": {"enum": SLUG_RESERVED_WORDS},
             "description": (
                 "Optional custom short-link ending (slug) of a Dynamic QR code, e.g. \"summer-menu\" for "
-                "scnv.io/summer-menu. Scanova's rule: 3 to 64 characters, letters, digits, - and _ only, starting and "
-                "ending with a letter or digit; reserved words and slugs already taken are refused."
+                "scnv.io/summer-menu. Scanova's rule: 4 to 50 characters, letters, digits, - and _ only, starting and "
+                "ending with a letter or digit; reserved words (" + ", ".join(SLUG_RESERVED_WORDS) + ") and slugs "
+                "already taken are refused."
             ),
         },
     },

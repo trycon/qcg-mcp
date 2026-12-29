@@ -218,9 +218,11 @@ def _list_custom_domains_handler(arguments: dict, api_key: str) -> dict:
 # frontend codebase disagree) — see QR_CATEGORY_FIELDS in qrcode.py for the
 # per-category detail. Rather than let a freehand-constructed payload fail
 # with a confusing API validation error, these are blocked here: the page
-# categories create_page makes (qrcode.PAGE_BUILDER_CATEGORIES: 9, 14, 17, 18,
-# 20, 24, 25, 26, 27, 44) point to create_page; the rest to the app.
-CATEGORIES_REQUIRING_SCANOVA_APP = {13, 15, 16, 19, 28, 31}
+# categories create_page makes (qrcode.PAGE_BUILDER_CATEGORIES: 9, 13, 14, 15,
+# 16, 17, 18, 20, 24, 25, 26, 27, 44) point to create_page; the rest to the app.
+# Image (19) is made here from its uploaded files ({"type": "image", "data":
+# [{url, name}]}); Link Page (28) and GS1 (31) stay in the app (undocumented).
+CATEGORIES_REQUIRING_SCANOVA_APP = {28, 31}
 
 
 def _create_qr_code_handler(arguments: dict, api_key: str) -> dict:

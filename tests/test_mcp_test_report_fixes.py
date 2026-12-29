@@ -181,7 +181,7 @@ def test_only_create_pages_create_call_says_it_is_the_next_app(api):
 
 # ── 6. page categories point to create_page ────────────────────────────────── #
 
-@pytest.mark.parametrize("category,slug", [(9, "dynamicText"), (24, "businessCard"), (25, "restaurant"), (44, "restaurant"), (27, "realEstate")])
+@pytest.mark.parametrize("category,slug", [(9, "dynamicText"), (24, "businessCard"), (25, "restaurant"), (44, "restaurant"), (27, "realEstate"), (13, "document"), (15, "sMedia"), (16, "audio")])
 def test_page_categories_point_to_create_page(api, category, slug):
     out = execute_tool("create_qr_code", {"params": {"category": category, "name": "x", "info": "{}"}}, KEY)
     assert "create_page" in out["error"] and f'"{slug}"' in out["error"]
@@ -189,10 +189,49 @@ def test_page_categories_point_to_create_page(api, category, slug):
     assert api.calls == []
 
 
-@pytest.mark.parametrize("category", [13, 15, 16, 19, 28, 31])
+@pytest.mark.parametrize("category", [28, 31])
 def test_other_blocked_categories_point_to_the_app(api, category):
     out = execute_tool("create_qr_code", {"params": {"category": category, "name": "x", "info": "{}"}}, KEY)
     assert "Scanova application" in out["error"]
+
+
+def test_an_image_code_is_no_longer_blocked():
+    from mcp_http.dispatcher import CATEGORIES_REQUIRING_SCANOVA_APP
+    assert 19 not in CATEGORIES_REQUIRING_SCANOVA_APP and 19 not in qrcode.PAGE_BUILDER_CATEGORIES
+
+
+def _media_page(api, category, cat_id):
+    api.routes[("GET", "theme/calm/")] = {"id": 3, "name": "Calm", "config_json": {}}
+    api.routes[("GET", "qr/category/")] = [{"id": cat_id, "slug": category}]
+    api.routes[("POST", "qr/")] = {"qrid": "Qm", "name": "Menu", "category": {"slug": category}}
+
+
+@pytest.mark.parametrize("category,cat_id,block", [("document", 13, "document_viewer"), ("audio", 16, "audio_player")])
+def test_a_document_or_audio_page_is_its_media_page_type_with_the_uploaded_files(api, category, cat_id, block):
+    _media_page(api, category, cat_id)
+    files = [{"url": "https://media.example.com/menu.pdf", "name": "Menu"}]
+    _tool("create_page", {"category": category, "theme": "calm", "blocks": [{"type": block, "data": {"files": files}}]})
+    post = next(c for c in api.calls if (c["method"], c["path"]) == ("POST", "qr/"))
+    env = json.loads(post["body"]["info"])
+    assert post["body"]["category"] == cat_id
+    assert env["pages"][0]["type"] == category
+    assert env["pages"][0]["data"]["blocks"][0]["type"] == block
+    assert env["pages"][0]["data"]["blocks"][0]["data"]["files"] == files
+
+
+@pytest.mark.parametrize("category,cat_id", [("document", 13), ("audio", 16)])
+def test_a_document_or_audio_page_without_files_is_refused_before_anything_is_made(api, category, cat_id):
+    _media_page(api, category, cat_id)
+    out = _tool("create_page", {"category": category, "theme": "calm", "blocks": [{"type": "page_title", "data": {"title": "Hi"}}]})
+    assert "data.files" in out["error"] and "Nothing was created" in out["error"]
+    assert not any(c["method"] == "POST" for c in api.calls)
+
+
+def test_a_social_media_page_is_an_ordinary_page(api):
+    _media_page(api, "sMedia", 15)
+    _tool("create_page", {"category": "sMedia", "theme": "calm", "blocks": [{"type": "social_media_profiles", "data": {}}]})
+    post = next(c for c in api.calls if (c["method"], c["path"]) == ("POST", "qr/"))
+    assert json.loads(post["body"]["info"])["pages"][0]["type"] == "component"
 
 
 def test_link_page_is_not_a_create_page_category():
