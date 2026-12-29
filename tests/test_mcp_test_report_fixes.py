@@ -247,6 +247,18 @@ def test_an_image_page_is_the_gallery_page_type_with_the_uploaded_pictures_in_th
     assert kept == [{"url": files[0]["url"], "title": files[0]["name"][:30]}]
 
 
+@pytest.mark.parametrize("url,reason", [
+    ("https://media.example.com/u/shop.webp", "isn't a PNG, JPEG or GIF"),
+    ("https://media.example.com/u/shop.png?X-Amz-Signature=abc", "query or signed part"),
+])
+def test_an_image_page_refuses_a_photo_address_the_backend_would_reject(api, url, reason):
+    # qcg-backend's image_gallery url pattern: a plain address ending in .png/.jpg/.jpeg/.gif.
+    _media_page(api, "image", 19)
+    out = _tool("create_page", {"category": "image", "theme": "calm", "blocks": [{"type": "image_gallery", "data": {"files": [{"url": url}]}}]})
+    assert reason in out["error"] and "Nothing was created" in out["error"]
+    assert not any(c["method"] == "POST" for c in api.calls)
+
+
 def test_an_image_page_without_pictures_is_refused_before_anything_is_made(api):
     _media_page(api, "image", 19)
     out = _tool("create_page", {"category": "image", "theme": "calm", "blocks": [{"type": "page_title", "data": {"title": "Hi"}}]})

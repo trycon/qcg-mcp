@@ -97,6 +97,25 @@ def _gallery_files(files) -> list:
     return out
 
 
+GALLERY_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif")
+
+
+def gallery_problem(files) -> str | None:
+    """Why the backend would refuse a gallery's photos, or None. Its image_gallery pattern takes a plain address ending in
+    .png/.jpg/.jpeg/.gif (no WebP, no ?query). A signed address isn't rewritten: without its query it wouldn't open."""
+    for f in files if isinstance(files, list) else []:
+        url = f.get("url") if isinstance(f, dict) else None
+        if not isinstance(url, str) or not url:
+            continue
+        if "?" in url or "#" in url:
+            return (f"The photo address {url} carries a query or signed part (after ? or #), which an image page can't keep. "
+                    "Ask the customer to attach the picture again as a PNG, JPEG or GIF file.")
+        if not url.lower().endswith(GALLERY_EXTENSIONS):
+            return (f"The photo address {url} isn't a PNG, JPEG or GIF picture (an image page takes only those; WebP isn't "
+                    "one). Ask the customer for a PNG, JPEG or GIF, or make a Custom Page with the picture instead.")
+    return None
+
+
 def page_type_of(category: str) -> str:
     """The page type a category's page has: its media page type, or an ordinary page."""
     return MEDIA_PAGES[category][0] if category in MEDIA_PAGES else PAGE_TYPE
@@ -501,6 +520,9 @@ def apply_changes(env: dict, changes: list, category: str, api_key: str):
     for b in env["pages"][0]["data"]["blocks"]:
         if b.get("type") == "image_gallery" and isinstance(b.get("data"), dict) and "files" in b["data"]:
             b["data"]["files"] = _gallery_files(b["data"]["files"])
+            problem = gallery_problem(b["data"]["files"])
+            if problem:
+                return None, done, problem + " Nothing was changed."
     return env, done, None
 
 
@@ -631,6 +653,9 @@ def create_page(a: dict, api_key: str):
         if files_block == "image_gallery":
             for b in held:
                 b["data"]["files"] = _gallery_files(b["data"].get("files"))
+                problem = gallery_problem(b["data"]["files"])
+                if problem:
+                    return {"error": problem + " Nothing was created."}
         if not any((b.get("data") or {}).get("files") for b in held):
             label = blocks_for(category)[files_block]["label"]
             fields = "[{\"url\", \"title\"}]" if files_block == "image_gallery" else "[{\"url\", \"name\"}]"
@@ -968,7 +993,7 @@ PAGE_TOOLS: list[MoreTool] = [
         "Landing pages", "qr/",
         _input({
             "name": {"type": "string", "description": "The page's name in the account's list"},
-            "category": {"type": "string", "enum": PAGE_CATEGORIES, "description": "dynamicText (default) is a general page; others unlock their own blocks (e.g. RSVP on event/wedding, menu on restaurant). document and audio pages need their files block (document_viewer / audio_player) with data.files [{url, name}], an image page its gallery (image_gallery) with data.files [{url, title}] — the addresses of files the customer uploaded; sMedia is a social media page (social_media_profiles)"},
+            "category": {"type": "string", "enum": PAGE_CATEGORIES, "description": "dynamicText (default) is a general page; others unlock their own blocks (e.g. RSVP on event/wedding, menu on restaurant). document and audio pages need their files block (document_viewer / audio_player) with data.files [{url, name}], an image page its gallery (image_gallery) with data.files [{url, title}] (PNG, JPEG or GIF only; no WebP) — the addresses of files the customer uploaded; sMedia is a social media page (social_media_profiles)"},
             "template": {"type": "string", "description": "A template slug to start from"},
             "blocks": {"type": "array", "description": "The page's blocks in order, instead of a template", "items": {"type": "object", "properties": {"type": {"type": "string", "description": "The block type (from list_page_blocks)"}, "data": _DATA}, "required": ["type"]}},
             "theme": {"type": ["string", "integer"], "description": "Which theme: its id or slug (from list_page_themes)"},
