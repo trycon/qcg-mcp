@@ -399,6 +399,17 @@ def _resend_invitation(a: dict, k: str):
     return err or scanova("POST", path, k)
 
 
+def _set_active(active: bool):
+    """Deactivate or reactivate a team member: the app's own PATCH multi-users/{id}/ {"is_active"} (qcg-backend
+    multi_users MultiUserSerializer). The backend decides who may (MultiUserCanEdit): an account owner or admin."""
+    def run(a: dict, k: str):
+        if err := _missing(a, "user_id"):
+            return err
+        path, err = _path("multi-users/{user_id}/", a)
+        return err or scanova("PATCH", path, k, body={"is_active": active})
+    return run
+
+
 MORE_TOOLS: list[MoreTool] = [
     # ── Forms ──
     MoreTool(
@@ -652,6 +663,21 @@ MORE_TOOLS: list[MoreTool] = [
         "Team", "multi-users/{user_id}/resend-invitation/",
         _input({"user_id": {"type": "integer", "description": "The member's id (from list_users)"}}, ("user_id",)),
         _object({"message": {"type": "string"}}), _resend_invitation,
+    ),
+    MoreTool(
+        "deactivate_user", "Deactivate a team member",
+        "Switch off a team member's access: they can't sign in until reactivated; their QR codes and data stay. "
+        "Only an account owner or admin can (the account's own rules).",
+        "Team", "multi-users/{user_id}/",
+        _input({"user_id": {"type": "integer", "description": "The member's id (from list_users)"}}, ("user_id",)),
+        _object({"is_active": {"type": "boolean"}}), _set_active(False),
+    ),
+    MoreTool(
+        "reactivate_user", "Reactivate a team member",
+        "Switch a deactivated team member's access back on, with the role they had. Only an account owner or admin can.",
+        "Team", "multi-users/{user_id}/",
+        _input({"user_id": {"type": "integer", "description": "The member's id (from list_users)"}}, ("user_id",)),
+        _object({"is_active": {"type": "boolean"}}), _set_active(True),
     ),
     MoreTool(
         "get_activity_feed", "Get the activity feed",

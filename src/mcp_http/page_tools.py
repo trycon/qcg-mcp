@@ -68,19 +68,82 @@ def _tool(*required: str, ids: tuple = ()):
 # customer's own JavaScript. (Blocks of special page types, and ones the
 # builder's picker hides, are left out by their rules.)
 LEFT_OUT = {"gs1_info", "custom_script"}
-# The page type these tools build.
+# The page type these tools build: an ordinary page.
 PAGE_TYPE = "component"
+# Categories whose page is a media page (the builder's own page types, qcg-frontend-next migrate-v1-to-v2.ts
+# MAIN_PAGE_TARGETS): the page type, and the block that holds its files (always on it, never removable there).
+# An Image code is the builder's image (gallery) page (qcg-backend v2/page-types/image-page.json, the image_gallery
+# block): the backend's v1 Image category schema (categories/image.json) is the legacy app's, not what create_qr_code
+# could send (Scova cross-check, 30 Dec 2026).
+MEDIA_PAGES = {"document": ("document", "document_viewer"), "audio": ("audio", "audio_player"), "image": ("image", "image_gallery")}
+# A gallery photo's fields (qcg-backend v2/components/image_gallery.json files[]: additionalProperties false); its
+# heading (title) is at most 30 characters there.
+GALLERY_FILE_KEYS = ("url", "title", "caption", "size")
+GALLERY_TITLE_MAX = 30
 
 
-def blocks() -> dict:
-    """The blocks a page made here can have: {type: {label, description, limit, removable, categories, defaults}}."""
-    return _catalogue(page_blocks.bundle()["hash"])
+def _gallery_files(files) -> list:
+    """An image page's files as the backend takes them: {url, title?, caption?, size?}; a file's `name` becomes its title."""
+    out = []
+    for f in files if isinstance(files, list) else []:
+        if not isinstance(f, dict):
+            continue
+        g = {k: f[k] for k in GALLERY_FILE_KEYS if k in f}
+        if "title" not in g and isinstance(f.get("name"), str) and f["name"].strip():
+            g["title"] = f["name"].strip()
+        if isinstance(g.get("title"), str):
+            g["title"] = g["title"][:GALLERY_TITLE_MAX]
+        out.append(g)
+    return out
 
 
-@lru_cache(maxsize=4)
-def _catalogue(_hash: str) -> dict:
+GALLERY_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif")
+
+
+def gallery_problem(files) -> str | None:
+    """Why the backend would refuse a gallery's photos, or None. Its image_gallery pattern takes a plain address ending in
+    .png/.jpg/.jpeg/.gif (no WebP, no ?query). A signed address isn't rewritten: without its query it wouldn't open."""
+    for f in files if isinstance(files, list) else []:
+        url = f.get("url") if isinstance(f, dict) else None
+        if not isinstance(url, str) or not url:
+            continue
+        if "?" in url or "#" in url:
+            return (f"The photo address {url} carries a query or signed part (after ? or #), which an image page can't keep. "
+                    "Ask the customer to attach the picture again as a PNG, JPEG or GIF file.")
+        if not url.lower().endswith(GALLERY_EXTENSIONS):
+            return (f"The photo address {url} isn't a PNG, JPEG or GIF picture (an image page takes only those; WebP isn't "
+                    "one). Ask the customer for a PNG, JPEG or GIF, or make a Custom Page with the picture instead.")
+    return None
+
+
+def page_type_of(category: str) -> str:
+    """The page type a category's page has: its media page type, or an ordinary page."""
+    return MEDIA_PAGES[category][0] if category in MEDIA_PAGES else PAGE_TYPE
+
+
+def blocks(page_type: str = PAGE_TYPE) -> dict:
+    """The blocks a page of this type made here can have: {type: {label, description, limit, removable, categories, defaults}}."""
+    return _catalogue(page_blocks.bundle()["hash"], page_type)
+
+
+def blocks_for(category: str) -> dict:
+    """The blocks a page of this category can have (its page type's)."""
+    return blocks(page_type_of(category))
+
+
+def any_block(block_type: str):
+    """A block's catalogue entry on any page type these tools build (an ordinary page first)."""
+    for page_type in (PAGE_TYPE, *(t for t, _ in MEDIA_PAGES.values())):
+        info = blocks(page_type).get(block_type)
+        if info:
+            return info
+    return None
+
+
+@lru_cache(maxsize=8)
+def _catalogue(_hash: str, page_type: str = PAGE_TYPE) -> dict:
     b = page_blocks.bundle()
-    on_page = set((b["pageTypes"].get(PAGE_TYPE) or {}).get("blocks") or ())
+    on_page = set((b["pageTypes"].get(page_type) or {}).get("blocks") or ())
     out = {}
     for block_type, info in sorted(b["blocks"].items()):
         if (
@@ -88,14 +151,14 @@ def _catalogue(_hash: str) -> dict:
             or block_type not in on_page
             or block_type in LEFT_OUT
             or info.get("hiddenFromPicker")
-            or (info.get("pageTypes") and PAGE_TYPE not in info["pageTypes"])
+            or (info.get("pageTypes") and page_type not in info["pageTypes"])
         ):
             continue
         out[block_type] = {
             "label": info.get("label"),
             "description": info.get("description"),
             "limit": info.get("limit"),
-            "removable": info.get("removable", True) and PAGE_TYPE not in (info.get("notRemovableOnPageTypes") or ()),
+            "removable": info.get("removable", True) and page_type not in (info.get("notRemovableOnPageTypes") or ()),
             "categories": info.get("categories"),
             "defaults": info.get("default") or {},
         }
@@ -265,7 +328,10 @@ def _category_slug(qr: dict) -> str:
 
 
 def _allowed_here(block_type: str, category: str) -> bool:
-    cats = (blocks().get(block_type) or {}).get("categories")
+    info = blocks_for(category).get(block_type)
+    if not info:
+        return False
+    cats = info.get("categories")
     return not cats or category in cats
 
 
@@ -328,9 +394,9 @@ def _template(slug, api_key):
 def _new_block(spec: dict, category: str):
     """(block, error) for {"type", "data"}: the builder's defaults with the given data merged over them."""
     block_type = spec.get("type")
-    info = blocks().get(block_type)
+    info = blocks_for(category).get(block_type)
     if not info:
-        return None, f"{block_type!r} isn't a block type that can go on a page — list_page_blocks shows them."
+        return None, f"{block_type!r} isn't a block type that can go on this page — list_page_blocks (with its category) shows them."
     if not _allowed_here(block_type, category):
         return None, f"A {info['label']} block only goes on {', '.join(info['categories'])} pages, not this one ({category or 'custom'})."
     return {"id": new_block_id(), "type": block_type, "data": _merge(info.get("defaults") or {}, spec.get("data") or {})}, None
@@ -366,6 +432,8 @@ def apply_changes(env: dict, changes: list, category: str, api_key: str):
     env = copy.deepcopy(env)
     page = env["pages"][0]
     page_blocks = page["data"]["blocks"]
+    # The page's own block rules: a document or audio page's (its files block stays), else an ordinary page's.
+    here = blocks_for(category)
     done = []
     for n, change in enumerate(changes, 1):
         op = change.get("op")
@@ -376,28 +444,28 @@ def apply_changes(env: dict, changes: list, category: str, api_key: str):
             block, err = _new_block(change, category)
             if err:
                 return fail(err)
-            limit = blocks()[block["type"]].get("limit")
+            limit = here[block["type"]].get("limit")
             if limit and sum(1 for b in page_blocks if b.get("type") == block["type"]) >= limit:
-                return fail(f"The page already has the most {blocks()[block['type']]['label']} blocks it can ({limit}); change that one instead.")
+                return fail(f"The page already has the most {here[block['type']]['label']} blocks it can ({limit}); change that one instead.")
             at, err = _place(page_blocks, change)
             if err:
                 return fail(err)
             page_blocks.insert(at, block)
-            done.append(f"added {blocks()[block['type']]['label']} ({block['id']})")
+            done.append(f"added {here[block['type']]['label']} ({block['id']})")
         elif op in ("update", "replace", "remove", "move"):
             i = _find(page_blocks, ref)
             if i is None:
                 return fail(f"There's no block {ref!r} on the page — use a block id from the outline.")
             block = page_blocks[i]
-            label = (blocks().get(block.get("type")) or {}).get("label") or block.get("type")
+            label = (here.get(block.get("type")) or {}).get("label") or block.get("type")
             if op == "update":
                 block["data"] = _merge(block.get("data") or {}, change.get("data") or {})
                 done.append(f"changed {label}")
             elif op == "replace":
-                block["data"] = _merge((blocks().get(block["type"]) or {}).get("defaults") or {}, change.get("data") or {})
+                block["data"] = _merge((here.get(block["type"]) or {}).get("defaults") or {}, change.get("data") or {})
                 done.append(f"rewrote {label}")
             elif op == "remove":
-                if (blocks().get(block.get("type")) or {}).get("removable") is False:
+                if (here.get(block.get("type")) or {}).get("removable") is False:
                     return fail(f"The {label} block can't be removed from this kind of page.")
                 page_blocks.pop(i)
                 done.append(f"removed {label}")
@@ -448,6 +516,13 @@ def apply_changes(env: dict, changes: list, category: str, api_key: str):
             done.append("search and sharing details changed")
         else:
             return fail("Unknown change — use add, update, replace, remove, move, theme, theme_values, template, rename or seo.")
+    # A gallery's photos in the backend's own shape, however the change gave them (a file's name becomes its title).
+    for b in env["pages"][0]["data"]["blocks"]:
+        if b.get("type") == "image_gallery" and isinstance(b.get("data"), dict) and "files" in b["data"]:
+            b["data"]["files"] = _gallery_files(b["data"]["files"])
+            problem = gallery_problem(b["data"]["files"])
+            if problem:
+                return None, done, problem + " Nothing was changed."
     return env, done, None
 
 
@@ -543,7 +618,9 @@ def _category_id(slug: str, api_key: str):
     return None, f"Couldn't find the {slug} category in this account."
 
 
-PAGE_CATEGORIES = ["dynamicText", "event", "wedding", "restaurant", "businessCard", "feedback", "realEstate", "coupon", "product"]
+# Document, Audio and Social Media pages too (Scova cross-check, 30 Dec 2026): the builder makes them, so Scova does,
+# with the customer's uploaded files in the page's files block (document_viewer / audio_player).
+PAGE_CATEGORIES = ["dynamicText", "event", "wedding", "restaurant", "businessCard", "feedback", "realEstate", "coupon", "product", "document", "audio", "image", "sMedia"]
 
 
 @_tool()
@@ -570,6 +647,20 @@ def create_page(a: dict, api_key: str):
             page_blocks.append(block)
     if not page_blocks:
         return {"error": "Give the page's blocks, or a template to start from."}
+    if category in MEDIA_PAGES:
+        files_block = MEDIA_PAGES[category][1]
+        held = [b for b in page_blocks if b.get("type") == files_block]
+        if files_block == "image_gallery":
+            for b in held:
+                b["data"]["files"] = _gallery_files(b["data"].get("files"))
+                problem = gallery_problem(b["data"]["files"])
+                if problem:
+                    return {"error": problem + " Nothing was created."}
+        if not any((b.get("data") or {}).get("files") for b in held):
+            label = blocks_for(category)[files_block]["label"]
+            fields = "[{\"url\", \"title\"}]" if files_block == "image_gallery" else "[{\"url\", \"name\"}]"
+            return {"error": f"A {category} page shows its files in a {label} block ({files_block}): add one with data.files "
+                             f"{fields} — the address of each file the customer uploaded. Nothing was created."}
     if a.get("theme_values"):
         overrides = _merge(overrides or {}, {**a["theme_values"], "_v": 2})
         problems = theme_problems(overrides)
@@ -589,7 +680,7 @@ def create_page(a: dict, api_key: str):
         "pageName": name,
         "settings": {"nav": "none", "navItems": []},
         "iconImages": [],
-        "pages": [{"id": "main", "name": "Page 1", "type": "component", "category": category, "data": {"blocks": page_blocks}}],
+        "pages": [{"id": "main", "name": "Page 1", "type": page_type_of(category), "category": category, "data": {"blocks": page_blocks}}],
     }
     _set_theme(env, theme_id, theme_config)
     category_id, err = _category_id(category, api_key)
@@ -668,7 +759,7 @@ def list_page_blocks(a: dict, api_key: str):
     category = a.get("category") or "dynamicText"
     return {"category": category, "data": [
         {"type": t, "label": b["label"], "description": b["description"], "limit": b.get("limit"), "removable": b.get("removable", True)}
-        for t, b in blocks().items() if _allowed_here(t, category)
+        for t, b in blocks_for(category).items() if _allowed_here(t, category)
     ]}
 
 
@@ -676,7 +767,7 @@ MAX_BLOCK_TYPES = 10
 
 
 def _block_info(block_type: str):
-    b = blocks().get(block_type)
+    b = any_block(block_type)
     if not b:
         return None
     key = page_blocks.bundle()["blocks"][block_type]["schema"]
@@ -732,7 +823,7 @@ def get_page_block(a: dict, api_key: str):
     if not wanted:
         return field_error("type", "This field is required (or pass types).")
     found = [info for info in map(_block_info, wanted) if info]
-    unknown = [t for t in wanted if not blocks().get(t)]
+    unknown = [t for t in wanted if not any_block(t)]
     if not found:
         return {"error": f"{', '.join(map(repr, unknown))} isn't a page block — list_page_blocks shows them."}
     if not isinstance(a.get("types"), list):
@@ -902,7 +993,7 @@ PAGE_TOOLS: list[MoreTool] = [
         "Landing pages", "qr/",
         _input({
             "name": {"type": "string", "description": "The page's name in the account's list"},
-            "category": {"type": "string", "enum": PAGE_CATEGORIES, "description": "dynamicText (default) is a general page; others unlock their own blocks (e.g. RSVP on event/wedding, menu on restaurant)"},
+            "category": {"type": "string", "enum": PAGE_CATEGORIES, "description": "dynamicText (default) is a general page; others unlock their own blocks (e.g. RSVP on event/wedding, menu on restaurant). document and audio pages need their files block (document_viewer / audio_player) with data.files [{url, name}], an image page its gallery (image_gallery) with data.files [{url, title}] (PNG, JPEG or GIF only; no WebP) — the addresses of files the customer uploaded; sMedia is a social media page (social_media_profiles)"},
             "template": {"type": "string", "description": "A template slug to start from"},
             "blocks": {"type": "array", "description": "The page's blocks in order, instead of a template", "items": {"type": "object", "properties": {"type": {"type": "string", "description": "The block type (from list_page_blocks)"}, "data": _DATA}, "required": ["type"]}},
             "theme": {"type": ["string", "integer"], "description": "Which theme: its id or slug (from list_page_themes)"},

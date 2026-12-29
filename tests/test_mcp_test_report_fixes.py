@@ -181,7 +181,7 @@ def test_only_create_pages_create_call_says_it_is_the_next_app(api):
 
 # ── 6. page categories point to create_page ────────────────────────────────── #
 
-@pytest.mark.parametrize("category,slug", [(9, "dynamicText"), (24, "businessCard"), (25, "restaurant"), (44, "restaurant"), (27, "realEstate")])
+@pytest.mark.parametrize("category,slug", [(9, "dynamicText"), (24, "businessCard"), (25, "restaurant"), (44, "restaurant"), (27, "realEstate"), (13, "document"), (15, "sMedia"), (16, "audio"), (19, "image")])
 def test_page_categories_point_to_create_page(api, category, slug):
     out = execute_tool("create_qr_code", {"params": {"category": category, "name": "x", "info": "{}"}}, KEY)
     assert "create_page" in out["error"] and f'"{slug}"' in out["error"]
@@ -189,10 +189,96 @@ def test_page_categories_point_to_create_page(api, category, slug):
     assert api.calls == []
 
 
-@pytest.mark.parametrize("category", [13, 15, 16, 19, 28, 31])
+@pytest.mark.parametrize("category", [28, 31])
 def test_other_blocked_categories_point_to_the_app(api, category):
     out = execute_tool("create_qr_code", {"params": {"category": category, "name": "x", "info": "{}"}}, KEY)
     assert "Scanova application" in out["error"]
+
+
+def test_an_image_code_is_an_image_page_made_with_create_page():
+    # Third cross-check: the backend validates a v1 Image code against categories/image.json (design_info, cover_page,
+    # main_page items), which the chat never sent; the builder's image (gallery) page is what the new app opens.
+    from mcp_http.dispatcher import CATEGORIES_REQUIRING_SCANOVA_APP
+    assert 19 not in CATEGORIES_REQUIRING_SCANOVA_APP and qrcode.PAGE_BUILDER_CATEGORIES[19] == "image"
+    assert "image" in PAGE_CATEGORIES
+
+
+def test_the_image_category_example_follows_the_backend_schema():
+    # qcg-backend qr_manager/json_schema/categories/image.json: an array of {type, data} with type design_info,
+    # cover_page or main_page; design_info needs color {button, text}, fontFamily and fontSize; main_page files need url.
+    example = qrcode.QR_CATEGORY_FIELDS[19]["info_example"]
+    assert isinstance(example, list) and {i["type"] for i in example} <= {"design_info", "cover_page", "main_page"}
+    design = next(i["data"] for i in example if i["type"] == "design_info")
+    assert set(design) >= {"color", "fontFamily", "fontSize"} and set(design["color"]) == {"button", "text"}
+    files = next(i["data"] for i in example if i["type"] == "main_page")["files"]
+    assert all("url" in f and set(f) <= {"url", "name", "title", "caption", "size", "tracking"} for f in files)
+
+
+def _media_page(api, category, cat_id):
+    api.routes[("GET", "theme/calm/")] = {"id": 3, "name": "Calm", "config_json": {}}
+    api.routes[("GET", "qr/category/")] = [{"id": cat_id, "slug": category}]
+    api.routes[("POST", "qr/")] = {"qrid": "Qm", "name": "Menu", "category": {"slug": category}}
+
+
+@pytest.mark.parametrize("category,cat_id,block", [("document", 13, "document_viewer"), ("audio", 16, "audio_player")])
+def test_a_document_or_audio_page_is_its_media_page_type_with_the_uploaded_files(api, category, cat_id, block):
+    _media_page(api, category, cat_id)
+    files = [{"url": "https://media.example.com/menu.pdf", "name": "Menu"}]
+    _tool("create_page", {"category": category, "theme": "calm", "blocks": [{"type": block, "data": {"files": files}}]})
+    post = next(c for c in api.calls if (c["method"], c["path"]) == ("POST", "qr/"))
+    env = json.loads(post["body"]["info"])
+    assert post["body"]["category"] == cat_id
+    assert env["pages"][0]["type"] == category
+    assert env["pages"][0]["data"]["blocks"][0]["type"] == block
+    assert env["pages"][0]["data"]["blocks"][0]["data"]["files"] == files
+
+
+def test_an_image_page_is_the_gallery_page_type_with_the_uploaded_pictures_in_the_backends_shape(api):
+    # qcg-backend v2/components/image_gallery.json files[]: {url, title (≤30), caption, size}, nothing else.
+    _media_page(api, "image", 19)
+    files = [{"url": "https://media.example.com/u/shop-front.png", "name": "A very long name for the shop front photo.png"}]
+    _tool("create_page", {"category": "image", "theme": "calm", "blocks": [{"type": "image_gallery", "data": {"files": files}}]})
+    post = next(c for c in api.calls if (c["method"], c["path"]) == ("POST", "qr/"))
+    env = json.loads(post["body"]["info"])
+    assert post["body"]["category"] == 19
+    page = env["pages"][0]
+    assert page["type"] == "image" and page["data"]["blocks"][0]["type"] == "image_gallery"
+    kept = page["data"]["blocks"][0]["data"]["files"]
+    assert kept == [{"url": files[0]["url"], "title": files[0]["name"][:30]}]
+
+
+@pytest.mark.parametrize("url,reason", [
+    ("https://media.example.com/u/shop.webp", "isn't a PNG, JPEG or GIF"),
+    ("https://media.example.com/u/shop.png?X-Amz-Signature=abc", "query or signed part"),
+])
+def test_an_image_page_refuses_a_photo_address_the_backend_would_reject(api, url, reason):
+    # qcg-backend's image_gallery url pattern: a plain address ending in .png/.jpg/.jpeg/.gif.
+    _media_page(api, "image", 19)
+    out = _tool("create_page", {"category": "image", "theme": "calm", "blocks": [{"type": "image_gallery", "data": {"files": [{"url": url}]}}]})
+    assert reason in out["error"] and "Nothing was created" in out["error"]
+    assert not any(c["method"] == "POST" for c in api.calls)
+
+
+def test_an_image_page_without_pictures_is_refused_before_anything_is_made(api):
+    _media_page(api, "image", 19)
+    out = _tool("create_page", {"category": "image", "theme": "calm", "blocks": [{"type": "page_title", "data": {"title": "Hi"}}]})
+    assert "image_gallery" in out["error"] and '"title"' in out["error"] and "Nothing was created" in out["error"]
+    assert not any(c["method"] == "POST" for c in api.calls)
+
+
+@pytest.mark.parametrize("category,cat_id", [("document", 13), ("audio", 16)])
+def test_a_document_or_audio_page_without_files_is_refused_before_anything_is_made(api, category, cat_id):
+    _media_page(api, category, cat_id)
+    out = _tool("create_page", {"category": category, "theme": "calm", "blocks": [{"type": "page_title", "data": {"title": "Hi"}}]})
+    assert "data.files" in out["error"] and "Nothing was created" in out["error"]
+    assert not any(c["method"] == "POST" for c in api.calls)
+
+
+def test_a_social_media_page_is_an_ordinary_page(api):
+    _media_page(api, "sMedia", 15)
+    _tool("create_page", {"category": "sMedia", "theme": "calm", "blocks": [{"type": "social_media_profiles", "data": {}}]})
+    post = next(c for c in api.calls if (c["method"], c["path"]) == ("POST", "qr/"))
+    assert json.loads(post["body"]["info"])["pages"][0]["type"] == "component"
 
 
 def test_link_page_is_not_a_create_page_category():

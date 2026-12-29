@@ -45,6 +45,8 @@ ADDITIVE = frozenset({
     # the address given; resend_user_invitation sends an email.
     "create_form_notification", "restore_qr_codes", "create_gs1_recall",
     "create_analytics_report", "resend_user_invitation",
+    # more_tools.py — gives a deactivated member their access back.
+    "reactivate_user",
     # page_tools.py — edit_page only changes the page's draft; what scanners
     # see changes on publish_page.
     "create_page", "edit_page",
@@ -60,6 +62,8 @@ DESTRUCTIVE = frozenset({
     "update_qr_code", "set_qr_design", "deactivate_qr_code",
     "update_form", "update_lead_list", "detach_form_from_qr", "detach_lead_list_from_qr",
     "update_user_role",
+    # more_tools.py — a member who can't sign in until reactivated (reactivate_user undoes it).
+    "deactivate_user",
     # more_tools.py — replaces all of a code's tags; changes or switches off
     # what scanners of a recalled product see; changes or stops an alert.
     "update_qr_tags", "update_gs1_recall", "update_form_notification", "delete_form_notification",
@@ -70,7 +74,7 @@ DESTRUCTIVE = frozenset({
 IDEMPOTENT = frozenset({
     "delete_qr_code", "delete_folder", "delete_form", "delete_lead_list", "remove_user",
     "update_qr_code", "set_qr_design", "activate_qr_code", "deactivate_qr_code",
-    "update_folder", "update_form", "update_lead_list", "update_user_role",
+    "update_folder", "update_form", "update_lead_list", "update_user_role", "deactivate_user", "reactivate_user",
     "attach_form_to_qr", "attach_lead_list_to_qr", "detach_form_from_qr", "detach_lead_list_from_qr",
     "move_qr_codes_to_folder", "unassign_qr_codes_from_folder",
     "update_qr_tags", "update_gs1_recall", "update_form_notification", "delete_form_notification", "restore_qr_codes",

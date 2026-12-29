@@ -44,6 +44,7 @@ TOOLSETS: dict[str, tuple[str, str, frozenset[str]]] = {
     })),
     "team": ("Team & roles", "Users, roles and invitations.", frozenset({
         "list_users", "get_user", "add_user", "remove_user", "update_user_role", "list_user_roles", "create_custom_role", "resend_user_invitation",
+        "deactivate_user", "reactivate_user",
     })),
     "gs1": ("GS1 recalls", "Product recalls on GS1 QR codes.", frozenset({
         "list_gs1_recalls", "create_gs1_recall", "update_gs1_recall",

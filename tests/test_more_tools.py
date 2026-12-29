@@ -80,6 +80,8 @@ CASES = [
     ("list_orders", {}, "GET", "payment/orders/", {}, None),
     ("list_quota_topups", {}, "GET", "plans/quota-topups/", {}, None),
     ("resend_user_invitation", {"user_id": 12}, "POST", "multi-users/12/resend-invitation/", {}, None),
+    ("deactivate_user", {"user_id": 12}, "PATCH", "multi-users/12/", {}, {"is_active": False}),
+    ("reactivate_user", {"user_id": 12}, "PATCH", "multi-users/12/", {}, {"is_active": True}),
     ("get_activity_feed", {"event_types": ["qr_created", "qr_deleted"], "actor_user": 5}, "GET", "user-logs/activity-feed/", {"event_type": "qr_created,qr_deleted", "actor_user": 5}, None),
     ("get_activity_summary", {"from": "2026-09-01"}, "GET", "user-logs/activity-summary/", {"from": "2026-09-01"}, None),
     ("get_custom_domain", {"domain_id": 4}, "GET", "custom-domain/4/", {}, None),
@@ -117,10 +119,10 @@ def test_no_api_key_calls_nothing(api, tool):
 
 def test_writes_are_never_read_only():
     writes = {"create_form_notification", "update_form_notification", "delete_form_notification", "restore_qr_codes", "update_qr_tags",
-              "create_gs1_recall", "update_gs1_recall", "create_analytics_report", "resend_user_invitation"}
+              "create_gs1_recall", "update_gs1_recall", "create_analytics_report", "resend_user_invitation", "deactivate_user", "reactivate_user"}
     for t in ONE_ENDPOINT:
         assert annotations_for(t.name)["readOnlyHint"] is (t.name not in writes), t.name
-    for name in ("update_qr_tags", "update_gs1_recall", "update_form_notification", "delete_form_notification"):
+    for name in ("update_qr_tags", "update_gs1_recall", "update_form_notification", "delete_form_notification", "deactivate_user"):
         assert annotations_for(name)["destructiveHint"] is True, name
 
 

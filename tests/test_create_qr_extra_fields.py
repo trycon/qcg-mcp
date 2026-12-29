@@ -33,4 +33,6 @@ def test_tags_string_is_left_as_is():
 def test_schema_documents_the_new_fields():
     props = CREATE_QR_PARAMS_SCHEMA["properties"]
     assert {"folder", "tags", "url_hash"} <= set(props)
-    assert props["url_hash"]["minLength"] == 3 and props["url_hash"]["maxLength"] == 64
+    # The app's and the backend's rule: 4–50, and the backend's reserved words.
+    assert props["url_hash"]["minLength"] == 4 and props["url_hash"]["maxLength"] == 50
+    assert {"admin", "api", "pdfjs"} <= set(props["url_hash"]["not"]["enum"])

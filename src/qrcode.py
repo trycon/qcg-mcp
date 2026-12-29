@@ -540,8 +540,14 @@ QR_CATEGORY_FIELDS = {
     },
     19: {
         "name": "Image", "slug": "image", "documented": True,
-        "info_example": {"type": "image", "data": [{"url": "https://example.com/image.jpg", "name": "Image Name"}]},
-        "notes": "data is an array of {url, name}.",
+        # qcg-backend qr_manager/json_schema/categories/image.json (and its examples/image.json): a list of design_info,
+        # cover_page and main_page items. Not what the chat makes: an Image code is made with create_page ("image").
+        "info_example": [
+            {"type": "design_info", "data": {"color": {"button": "#585858", "text": "#FFFFFF"}, "fontFamily": "Montserrat", "fontSize": 1.25}},
+            {"type": "cover_page", "data": {"coverTitle": "Our Album", "buttonText": "See Images"}},
+            {"type": "main_page", "data": {"pageLayout": "list", "pageTitle": "Image Gallery", "files": [{"url": "https://example.com/image1.jpg", "name": "image1.jpg", "title": "First image"}]}},
+        ],
+        "notes": "info must be a JSON ARRAY of design_info, cover_page and main_page items (main_page.data.files: {url, name, title?, caption?, size?}). Made with create_page (category image) instead.",
     },
     20: {
         "name": "Event", "slug": "event", "documented": True,
@@ -670,6 +676,11 @@ def get_qr_category_fields(category=None, api_key=None):
 PAGE_BUILDER_CATEGORIES = {
     9: "dynamicText", 14: "wedding", 17: "coupon", 18: "product", 20: "event",
     24: "businessCard", 25: "restaurant", 26: "feedback", 27: "realEstate", 44: "restaurant",
+    # The builder's document and audio pages and its social media page (Scova cross-check, 30 Dec 2026).
+    13: "document", 15: "sMedia", 16: "audio",
+    # Image: the builder's image (gallery) page. Its v1 info (categories/image.json: design_info, cover_page and
+    # main_page items) is the legacy app's; create_page makes the v2 page the new app opens (third cross-check).
+    19: "image",
 }
 
 
