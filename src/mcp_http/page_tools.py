@@ -72,7 +72,29 @@ LEFT_OUT = {"gs1_info", "custom_script"}
 PAGE_TYPE = "component"
 # Categories whose page is a media page (the builder's own page types, qcg-frontend-next migrate-v1-to-v2.ts
 # MAIN_PAGE_TARGETS): the page type, and the block that holds its files (always on it, never removable there).
-MEDIA_PAGES = {"document": ("document", "document_viewer"), "audio": ("audio", "audio_player")}
+# An Image code is the builder's image (gallery) page (qcg-backend v2/page-types/image-page.json, the image_gallery
+# block): the backend's v1 Image category schema (categories/image.json) is the legacy app's, not what create_qr_code
+# could send (Scova cross-check, 30 Dec 2026).
+MEDIA_PAGES = {"document": ("document", "document_viewer"), "audio": ("audio", "audio_player"), "image": ("image", "image_gallery")}
+# A gallery photo's fields (qcg-backend v2/components/image_gallery.json files[]: additionalProperties false); its
+# heading (title) is at most 30 characters there.
+GALLERY_FILE_KEYS = ("url", "title", "caption", "size")
+GALLERY_TITLE_MAX = 30
+
+
+def _gallery_files(files) -> list:
+    """An image page's files as the backend takes them: {url, title?, caption?, size?}; a file's `name` becomes its title."""
+    out = []
+    for f in files if isinstance(files, list) else []:
+        if not isinstance(f, dict):
+            continue
+        g = {k: f[k] for k in GALLERY_FILE_KEYS if k in f}
+        if "title" not in g and isinstance(f.get("name"), str) and f["name"].strip():
+            g["title"] = f["name"].strip()
+        if isinstance(g.get("title"), str):
+            g["title"] = g["title"][:GALLERY_TITLE_MAX]
+        out.append(g)
+    return out
 
 
 def page_type_of(category: str) -> str:
@@ -475,6 +497,10 @@ def apply_changes(env: dict, changes: list, category: str, api_key: str):
             done.append("search and sharing details changed")
         else:
             return fail("Unknown change — use add, update, replace, remove, move, theme, theme_values, template, rename or seo.")
+    # A gallery's photos in the backend's own shape, however the change gave them (a file's name becomes its title).
+    for b in env["pages"][0]["data"]["blocks"]:
+        if b.get("type") == "image_gallery" and isinstance(b.get("data"), dict) and "files" in b["data"]:
+            b["data"]["files"] = _gallery_files(b["data"]["files"])
     return env, done, None
 
 
@@ -572,7 +598,7 @@ def _category_id(slug: str, api_key: str):
 
 # Document, Audio and Social Media pages too (Scova cross-check, 30 Dec 2026): the builder makes them, so Scova does,
 # with the customer's uploaded files in the page's files block (document_viewer / audio_player).
-PAGE_CATEGORIES = ["dynamicText", "event", "wedding", "restaurant", "businessCard", "feedback", "realEstate", "coupon", "product", "document", "audio", "sMedia"]
+PAGE_CATEGORIES = ["dynamicText", "event", "wedding", "restaurant", "businessCard", "feedback", "realEstate", "coupon", "product", "document", "audio", "image", "sMedia"]
 
 
 @_tool()
@@ -602,10 +628,14 @@ def create_page(a: dict, api_key: str):
     if category in MEDIA_PAGES:
         files_block = MEDIA_PAGES[category][1]
         held = [b for b in page_blocks if b.get("type") == files_block]
+        if files_block == "image_gallery":
+            for b in held:
+                b["data"]["files"] = _gallery_files(b["data"].get("files"))
         if not any((b.get("data") or {}).get("files") for b in held):
             label = blocks_for(category)[files_block]["label"]
+            fields = "[{\"url\", \"title\"}]" if files_block == "image_gallery" else "[{\"url\", \"name\"}]"
             return {"error": f"A {category} page shows its files in a {label} block ({files_block}): add one with data.files "
-                             "[{\"url\", \"name\"}] — the address of each file the customer uploaded. Nothing was created."}
+                             f"{fields} — the address of each file the customer uploaded. Nothing was created."}
     if a.get("theme_values"):
         overrides = _merge(overrides or {}, {**a["theme_values"], "_v": 2})
         problems = theme_problems(overrides)
@@ -938,7 +968,7 @@ PAGE_TOOLS: list[MoreTool] = [
         "Landing pages", "qr/",
         _input({
             "name": {"type": "string", "description": "The page's name in the account's list"},
-            "category": {"type": "string", "enum": PAGE_CATEGORIES, "description": "dynamicText (default) is a general page; others unlock their own blocks (e.g. RSVP on event/wedding, menu on restaurant). document and audio pages need their files block (document_viewer / audio_player) with data.files [{url, name}] — the addresses of files the customer uploaded; sMedia is a social media page (social_media_profiles)"},
+            "category": {"type": "string", "enum": PAGE_CATEGORIES, "description": "dynamicText (default) is a general page; others unlock their own blocks (e.g. RSVP on event/wedding, menu on restaurant). document and audio pages need their files block (document_viewer / audio_player) with data.files [{url, name}], an image page its gallery (image_gallery) with data.files [{url, title}] — the addresses of files the customer uploaded; sMedia is a social media page (social_media_profiles)"},
             "template": {"type": "string", "description": "A template slug to start from"},
             "blocks": {"type": "array", "description": "The page's blocks in order, instead of a template", "items": {"type": "object", "properties": {"type": {"type": "string", "description": "The block type (from list_page_blocks)"}, "data": _DATA}, "required": ["type"]}},
             "theme": {"type": ["string", "integer"], "description": "Which theme: its id or slug (from list_page_themes)"},
