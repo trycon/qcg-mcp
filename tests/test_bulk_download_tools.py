@@ -111,6 +111,8 @@ def test_bad_inputs_call_nothing(api):
     assert api.calls == []
 
 
-def test_read_only():
-    for name in ("bulk_download_qr_codes", "get_bulk_download_status"):
-        assert annotations_for(name)["readOnlyHint"] is True
+def test_starting_a_job_is_additive_and_status_is_read_only():
+    # Starting a job records a bulk operation and may use quota: additive, never destructive.
+    start = annotations_for("bulk_download_qr_codes")
+    assert start["readOnlyHint"] is False and start["destructiveHint"] is False
+    assert annotations_for("get_bulk_download_status")["readOnlyHint"] is True

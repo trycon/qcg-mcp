@@ -208,6 +208,31 @@ def test_taken_short_link_says_so(api, monkeypatch):
     assert out["message"] == "The short link wasn't changed: url_hash: This URL is already taken."
 
 
+@pytest.mark.parametrize("qrid", ["../users", "Qa/url-hash", "Qa?x=1", "Q a", "x" * 65])
+def test_bad_qrid_is_refused_before_any_call(api, monkeypatch, qrid):
+    monkeypatch.setattr(dispatcher, "retrieve_qr_code", lambda *a, **k: pytest.fail("must not read"))
+    monkeypatch.setattr(dispatcher, "update_qr_code", lambda *a, **k: pytest.fail("must not update"))
+    out = execute_tool("update_qr_code", {"qrid": qrid, "params": {"url_hash": "spring"}}, KEY)
+    assert out["error"] == {"qrid": ["Not a valid id."]} and api.calls == []
+
+
+def test_failed_read_means_no_patch(api, monkeypatch):
+    monkeypatch.setattr(dispatcher, "retrieve_qr_code", lambda qrid, api_key: {"error": {"detail": "Not found."}, "status_code": 404})
+    out = execute_tool("update_qr_code", {"qrid": "Qa", "params": {"url_hash": "spring"}}, KEY)
+    assert api.calls == [] and "couldn't be read" in out["message"] and out["status_code"] == 404
+
+
+def test_read_back_skips_an_unsafe_qrid(monkeypatch):
+    monkeypatch.setattr(dispatcher, "retrieve_qr_code", lambda *a, **k: pytest.fail("must not read"))
+    assert dispatcher._saved_design("../x", "k") is None
+    assert dispatcher._created_outcome({"qrid": "a/b"}, {}, "k")["saved"]["qr_type"] is None
+
+
+def test_duplicate_refuses_a_bad_qrid(api):
+    assert execute_tool("duplicate_qr_code", {"qrid": "../qr"}, KEY)["error"] == {"qrid": ["Not a valid id."]}
+    assert api.calls == []
+
+
 def test_static_code_has_no_short_link(api, monkeypatch):
     monkeypatch.setattr(dispatcher, "retrieve_qr_code", lambda qrid, api_key: {"qrid": "Qa", "dynamic_url_object": None})
     out = execute_tool("update_qr_code", {"qrid": "Qa", "params": {"url_hash": "spring"}}, KEY)

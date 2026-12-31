@@ -20,8 +20,8 @@ READ_ONLY = frozenset({
     "validate_qr_info", "open_qr_code_creation_form", "get_qr_design_options", "preview_qr_design", "list_custom_domains",
     "list_folders", "list_forms", "retrieve_form", "list_lead_lists", "retrieve_lead_list", "list_tags",
     "get_account_stats", "get_qr_analytics", "get_account_scan_breakdown", "get_current_plan",
-    # A ZIP of existing codes: the codes don't change (a tracked download job is recorded, as in the app).
-    "bulk_download_qr_codes", "get_bulk_download_status",
+    # Reads a bulk download job's state; bulk_download_qr_codes (which starts the job) is ADDITIVE.
+    "get_bulk_download_status",
     "list_users", "get_user", "list_user_roles",
     # more_tools.py
     "list_form_responses", "get_form_analytics", "get_form_question_analytics", "list_form_templates", "list_form_notifications",
@@ -40,7 +40,10 @@ READ_ONLY = frozenset({
 })
 
 ADDITIVE = frozenset({
-    "create_qr_code", "duplicate_qr_code", "create_folder", "create_form", "create_custom_role", "add_user",
+    "create_qr_code", "duplicate_qr_code",
+    # Starts a tracked bulk download job, which may count against the plan's bulk quota (the codes don't change).
+    "bulk_download_qr_codes",
+    "create_folder", "create_form", "create_custom_role", "add_user",
     "activate_qr_code", "attach_form_to_qr", "attach_lead_list_to_qr",
     "move_qr_codes_to_folder", "unassign_qr_codes_from_folder", "update_folder",
     # more_tools.py — create_form_notification emails respondents' answers to

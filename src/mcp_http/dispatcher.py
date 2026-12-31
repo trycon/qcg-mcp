@@ -1,10 +1,11 @@
 """Route MCP tool calls to Scanova API functions."""
 
 import json
+import re
 from datetime import date, timedelta
 
 import docs_client
-from api_response import REQUIRED, error_text, field_error, missing_fields
+from api_response import INVALID_ID, REQUIRED, error_text, field_error, missing_fields
 from config import APP_BASE_URL
 from design import (
     DESIGN_OPTIONS,
@@ -221,8 +222,18 @@ def _set_qr_design_handler(arguments: dict, api_key: str) -> dict:
     return out
 
 
+_QRID_SEGMENT = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def _valid_qrid(qrid) -> bool:
+    """A qrid that is safe to put in a request path: one plain segment (as more_tools._SEGMENT)."""
+    return isinstance(qrid, str) and bool(_QRID_SEGMENT.match(qrid.strip())) and qrid == qrid.strip()
+
+
 def _saved_design(qrid: str, api_key: str) -> dict | None:
     """The design a QR code has now, read back from Scanova (design_summary), or None if it can't be read."""
+    if not _valid_qrid(qrid):
+        return None
     qr = retrieve_qr_code(qrid, api_key=api_key)
     if not isinstance(qr, dict) or qr.get("error"):
         return None
@@ -372,7 +383,8 @@ def _created_outcome(created: dict, params: dict, api_key: str) -> dict:
     """What the new code really has, read back (F4/F5: Scova said "static and tagged" for codes saved Dynamic and
     untagged): its mode, tags, short link and design, plus `not_applied` for anything asked for that isn't there."""
     qrid = created.get("qrid")
-    qr = retrieve_qr_code(qrid, api_key=api_key) if qrid else None
+    # The qrid comes from Scanova's answer, but it still goes into a path: read back only a plain segment.
+    qr = retrieve_qr_code(qrid, api_key=api_key) if _valid_qrid(qrid) else None
     qr = qr if isinstance(qr, dict) and not qr.get("error") else created
     duo = qr.get("dynamic_url_object") if isinstance(qr.get("dynamic_url_object"), dict) else {}
     tags = qr.get("tags_list") if isinstance(qr.get("tags_list"), list) else []
@@ -470,6 +482,9 @@ def _update_qr_code_handler(arguments: dict, api_key: str):
     endpoint (PATCH qr/{qrid}/url-hash/), whose answer says that printed codes with the old link stop working. A
     broken Website URL is refused with the suggested fix, never rewritten."""
     qrid = arguments.get("qrid")
+    # qrid goes into request paths (qr/{qrid}/, qr/{qrid}/url-hash/): one plain path segment only.
+    if qrid and not _valid_qrid(qrid):
+        return field_error("qrid", INVALID_ID)
     fields = _update_qr_fields(arguments)
     url_hash = fields.pop("url_hash", None)
     problem = info_url_problem(fields.get("info")) if "info" in fields else None
@@ -490,8 +505,12 @@ def _update_qr_code_handler(arguments: dict, api_key: str):
     if not qrid:
         return field_error("qrid", REQUIRED)
     before = retrieve_qr_code(qrid, api_key=api_key)
-    duo = before.get("dynamic_url_object") if isinstance(before, dict) else None
-    if isinstance(before, dict) and not before.get("error") and not isinstance(duo, dict):
+    # Never change a short link on a code that couldn't be read (not found, no access, Scanova down).
+    if not isinstance(before, dict) or before.get("error"):
+        failed = _with_message(before, "The short link wasn't changed: the QR code couldn't be read")
+        return {**failed, "updated": result} if result is not None else failed
+    duo = before.get("dynamic_url_object")
+    if not isinstance(duo, dict):
         return field_error("url_hash", "Only Dynamic QR codes have a short link to change; this one is Static.")
     old = (duo or {}).get("complete_url") or (duo or {}).get("url_hash")
     changed = scanova("PATCH", f"qr/{qrid}/url-hash/", api_key, body={"url_hash": str(url_hash).strip()})
