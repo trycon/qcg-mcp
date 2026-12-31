@@ -88,7 +88,11 @@ CREATE_QR_PARAMS_SCHEMA = {
             ),
         },
         "pattern_info": {
-            "description": "Optional QR design (pattern, colors, eyes, frame): a JSON string, or the object itself",
+            "description": (
+                "Raw Scanova design JSON (a string or the object). Prefer `design`, whose friendly fields this server "
+                "turns into a design Scanova accepts; a hand-written pattern_info is refused by Scanova when any key "
+                "is off."
+            ),
             "oneOf": [{"type": "string"}, {"type": "object"}],
         },
         "custom_domain": {
@@ -158,7 +162,22 @@ UPDATE_QR_PARAMS_SCHEMA = {
             "type": ["string", "object", "array"],
             "description": (
                 "Updated QR content as a JSON string, or the object itself (structure depends on original category). "
-                'URL example: {"type":"url","data":{"url":"https://updated-url.com"}}'
+                'URL example: {"type":"url","data":{"url":"https://updated-url.com"}}. '
+                "Tracking Parameters (UTM) are utm_source, utm_medium, utm_campaign… added to the URL itself "
+                "(https://example.com/?utm_source=flyer), which is what the app's Link Options > Tracking Parameters "
+                "(UTM) does. Conditional Redirection (Link Options > Conditional Redirection: by country, device, "
+                "time…) can't be set by this tool: say so and point to the app."
+            ),
+        },
+        "url_hash": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 50,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "description": (
+                "A new short-link ending for a Dynamic QR code (scnv.io/<url_hash>), as the app's Short URL setting "
+                "changes it. WARNING: every printed or shared copy of the code with the old link stops working — "
+                "tell the user before changing it, and only with their go-ahead. Taken links are refused."
             ),
         },
         "pattern_info": {
@@ -273,7 +292,11 @@ DOWNLOAD_QR_PARAMS_SCHEMA = {
         "for_print": {
             "type": "boolean",
             "default": False,
-            "description": "When true, returns a print-optimized (black and white) QR image",
+            "description": (
+                "true: a plain black-and-white PDF made for printing, which ignores the code's colours, design and "
+                "the file format. Leave it false for a print file in the code's own colours (file svg, pdf or eps); "
+                "with file svg or eps it is ignored."
+            ),
         },
     },
     "additionalProperties": False,
@@ -331,6 +354,11 @@ VALIDATE_QR_INFO_SCHEMA = {
         "info": {
             "type": "string",
             "description": "JSON string of QR content, matching the shape for the given category (see get_qr_category_fields).",
+        },
+        "qr_type": {
+            "type": "string",
+            "enum": ["dy", "st"],
+            "description": "The mode you mean to create it in (dy Dynamic, st Static): checked against what the type allows.",
         },
     },
     "required": ["category", "info"],
@@ -469,6 +497,15 @@ CREATE_FOLDER_SCHEMA = {
     "properties": {
         "name": {"type": "string", "description": "Folder name"},
         "folder_type": FOLDER_TYPE_SCHEMA,
+        "qr_code_ids": {
+            "type": "array",
+            "items": {"type": "string"},
+            "maxItems": 100,
+            "description": (
+                "Optional: QR codes (qrids) to move into the new folder in the same step. The answer lists the ones "
+                "moved and any that failed, with the reason."
+            ),
+        },
     },
     "required": ["name", "folder_type"],
 }
@@ -803,13 +840,21 @@ SET_QR_DESIGN_SCHEMA = {
         },
         "logo_url": {
             "type": "string",
-            "description": "HTTPS URL of an image to embed in the QR center. Keep ≤ 30% of QR area.",
+            "description": (
+                "HTTPS link to a .png, .jpg, .jpeg or .svg image (no ?query) to put in the centre; Scanova refuses "
+                "any other link. Empty string removes the logo. Keep ≤ 30% of QR area."
+            ),
         },
         "frame_id": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 5,
-            "description": "Decorative frame ID (1–5). Omit for no frame.",
+            # mixedCategory has the most frames (37); each category's own range is in get_qr_design_options' frames.
+            "maximum": 37,
+            "description": (
+                "Decorative frame: its id within frame_category (url frames are 1–11; other categories' ids are in "
+                "get_qr_design_options' frames). Omit for no frame. A frame without frame_text shows its default "
+                "text (e.g. url 1 \"Our Website\", url 2 \"Scan Me\")."
+            ),
         },
         "frame_primary_color": {
             "type": "string",
@@ -831,12 +876,19 @@ SET_QR_DESIGN_SCHEMA = {
         },
         "frame_category": {
             "type": "string",
-            "description": "QR category slug for frame style (e.g. 'url', 'document', 'map', 'businessCard').",
+            "enum": ["url", "document", "image", "map", "sMedia", "event", "feedback", "restaurant", "realEstate",
+                     "wedding", "businessCard", "dynamicVCard", "mixedCategory"],
+            "description": "Which set of frames frame_id is from (default url, the Website frames).",
             "default": "url",
         },
         "frame_text": {
             "type": "string",
-            "description": "Custom text displayed inside the frame (only supported on certain frame_id + frame_category combos).",
+            "maxLength": 40,
+            "description": (
+                "The words shown on the frame, e.g. \"Scan me\". Works on every frame that has a text (see "
+                "get_qr_design_options' frames.default_texts); a frame without text refuses it. Leave it out and the "
+                "frame shows its own default text, which is then saved too."
+            ),
         },
         "frame_text_placement": {
             "type": "string",
@@ -913,6 +965,24 @@ PREVIEW_QR_DESIGN_SCHEMA = {
         "render": {"type": "boolean", "description": "Include a rendered image (default true). Apps that draw QR designs themselves can pass false.", "default": True},
         "format": {"type": "string", "enum": ["png", "svg"], "description": "Image format of the preview (default png).", "default": "png"},
     },
+}
+
+# create_qr_code takes the same design fields as set_qr_design, built into pattern_info by this server (A9: a
+# hand-written pattern_info failed the backend's design schema and the code was saved without its design, or not at
+# all).
+DESIGN_FIELDS_SCHEMA = {
+    "type": "object",
+    "description": (
+        "The new code's design, with the same fields as set_qr_design (colours, dot pattern, eyes, frame and "
+        "frame_text, logo_url…): this server builds and checks it, and the answer reports the design that was saved. "
+        "Use this instead of pattern_info."
+    ),
+    "properties": {k: v for k, v in SET_QR_DESIGN_SCHEMA["properties"].items() if k not in ("qrid", "accept_risk")},
+}
+CREATE_QR_PARAMS_SCHEMA["properties"]["design"] = DESIGN_FIELDS_SCHEMA
+CREATE_QR_PARAMS_SCHEMA["properties"]["accept_risk"] = {
+    "type": "boolean",
+    "description": "Save a design that fails the scan-safety checks anyway (only after the user has seen the warning).",
 }
 
 LIST_CUSTOM_DOMAINS_SCHEMA = {"type": "object", "properties": {}}

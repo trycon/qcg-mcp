@@ -17,7 +17,7 @@ TOOLSETS: dict[str, tuple[str, str, frozenset[str]]] = {
     })),
     "qr_codes": ("QR codes", "Find, create, change, switch on/off, download, tag, trash and restore QR codes; check their health.", frozenset({
         "list_qr_codes", "retrieve_qr_code", "download_qr_code", "get_qr_categories", "get_qr_category_fields",
-        "validate_qr_info", "open_qr_code_creation_form", "create_qr_code", "update_qr_code",
+        "validate_qr_info", "open_qr_code_creation_form", "create_qr_code", "duplicate_qr_code", "update_qr_code",
         "activate_qr_code", "deactivate_qr_code", "delete_qr_code", "list_trashed_qr_codes", "restore_qr_codes",
         "get_qr_health", "list_tags", "update_qr_tags", "list_bulk_operations", "get_bulk_operation_stats",
     })),

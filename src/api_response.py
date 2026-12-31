@@ -46,6 +46,35 @@ def as_error(err) -> dict:
     return err if isinstance(err, dict) else {"error": err}
 
 
+def _first_line(text: str) -> str:
+    # A design the backend's JSON schema refuses comes back as the whole jsonschema report ("'x' does not match
+    # '^#…'\n\nFailed validating 'pattern' in schema…"): its first line is the message, the rest is noise.
+    return text.strip().splitlines()[0].strip() if text and text.strip() else ""
+
+
+def error_text(err) -> str:
+    """The API's error as one plain sentence a person can read: DRF's {"field": ["message"]} becomes
+    "field: message", nested errors are walked, and long schema reports are cut to their first line. A failed save
+    then says why (e.g. "pattern_info: 'https://x/logo.webp' does not match …") instead of a generic error."""
+    if isinstance(err, str):
+        return _first_line(err)
+    if isinstance(err, list):
+        return "; ".join(t for t in (error_text(e) for e in err) if t)
+    if isinstance(err, dict):
+        if "error" in err and len(err) <= 2 and set(err) <= {"error", "status_code"}:
+            return error_text(err["error"])
+        parts = []
+        for key, value in err.items():
+            if key == "status_code":
+                continue
+            text = error_text(value)
+            if not text:
+                continue
+            parts.append(text if key in ("detail", "non_field_errors", "message", "error") else f"{key}: {text}")
+        return "; ".join(parts)
+    return "" if err is None else str(err)
+
+
 def api_result(resp: requests.Response):
     try:
         body = resp.json()

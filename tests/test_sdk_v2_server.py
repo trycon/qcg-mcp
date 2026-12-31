@@ -56,7 +56,8 @@ from mcp_http.more_tools import MORE_TOOLS  # noqa: E402
 from mcp_http.toolsets import TOOLSET_META_KEY  # noqa: E402
 
 _ADDED = {"preview_qr_design", "get_account_scan_breakdown", "list_custom_domains", *(t.name for t in MORE_TOOLS)}
-_NEW_INPUTS = {"set_qr_design": {"accept_risk"}}
+# QCG-21110: create_folder can move codes in (qr_code_ids); validate_qr_info checks the mode too (qr_type).
+_NEW_INPUTS = {"set_qr_design": {"accept_risk"}, "create_folder": {"qr_code_ids"}, "validate_qr_info": {"qr_type"}}
 # Optional keys added inside a tool's `params` object. QCG-18611: update_qr_code
 # documents the geo-fencing config (country or radius fence).
 _NEW_PARAMS = {"update_qr_code": {"high_accuracy_geo_fencing_config"}}
@@ -72,14 +73,21 @@ _NEW_PARAMS = {"update_qr_code": {"high_accuracy_geo_fencing_config"}}
 # counts by one rule, with drafts beside them, in their descriptions and output (F5, analytics.QR_COUNT_RULE).
 # QCG-21110: create_qr_code's pattern_info may be the design object itself (sent as JSON); update_user_role's
 # access_level is the role's id (an integer), as add_user takes it.
+# QCG-21110 (Scova QA): set_qr_design's frames go up to the 11 url / 37 mixedCategory frames the app has (the old
+# 1–5 cap hid most of them), frame_category lists the frame sets and frame_text/logo_url say what Scanova accepts.
 _REWRITTEN = {
     "create_form", "attach_form_to_qr", "download_qr_code", "add_user", "get_qr_analytics",
     "update_qr_code", "list_qr_codes", "get_account_stats", "create_qr_code", "update_user_role",
+    "set_qr_design",
 }
 # Re-described only: get_qr_analytics points at top_qr_codes_by_scans for ranking the whole account;
 # delete_qr_code says the code moves to the Trash (QCG-21110), as the API does.
 # get_qr_categories names allowed_qr_types (Static/Dynamic only, F56); get_current_plan its QR code limits (F82).
-_REDESCRIBED = {"get_qr_analytics", "delete_qr_code", "get_qr_categories", "get_current_plan"}
+# QCG-21110: the results they describe changed (frames' default texts, read-back, url_problem, moved codes).
+_REDESCRIBED = {
+    "get_qr_analytics", "delete_qr_code", "get_qr_categories", "get_current_plan",
+    "get_qr_design_options", "validate_qr_info", "create_folder",
+}
 
 
 def test_tools_list_matches_the_pre_upgrade_server_on_both_eras():

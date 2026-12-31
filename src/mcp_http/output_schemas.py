@@ -546,7 +546,8 @@ GET_CURRENT_PLAN_OUTPUT = {
                 "id": {"type": "integer"},
                 "name": {"type": "string"},
                 "plan_type": {"type": "string"},
-                "quotas": {"type": "array", "items": {"type": "object"}},
+                # The raw quota rows (codenames, duplicates) are replaced by features: {name, included, limit?}.
+                "features": {"type": "array", "items": {"type": "object"}},
             },
         },
         "upcoming_plan": {"type": ["object", "null"]},
@@ -556,7 +557,7 @@ GET_CURRENT_PLAN_OUTPUT = {
             "additionalProperties": {
                 "type": "object",
                 "properties": {
-                    "quota": {"type": "string", "description": "TOTAL_QR_CODES, DYNAMIC_QR_CODES or STATIC_QR_CODES"},
+                    "quota": {"type": "string", "description": "The cap's readable name, e.g. QR Codes (all types)"},
                     "limit": {"type": ["integer", "null"], "description": "The cap; null when unlimited"},
                     "unlimited": {"type": "boolean"},
                     "used": {"type": ["integer", "null"], "description": "Codes counting against it (no drafts, no GS1)"},
@@ -565,6 +566,24 @@ GET_CURRENT_PLAN_OUTPUT = {
             },
         },
         "qr_code_limits_note": {"type": "string"},
+        "limits": {
+            "type": "array",
+            "description": "Every limit the app shows, by readable name",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "status": {"type": "string", "enum": ["not_on_plan", "used_up", "available", "unlimited", "included"]},
+                    "status_text": {"type": "string"},
+                    "limit": {"type": ["integer", "null"]},
+                    "used": {"type": ["integer", "null"]},
+                    "remaining": {"type": ["integer", "null"]},
+                    "extra_from_topups": {"type": "integer"},
+                },
+            },
+        },
+        "analytics_level": {"type": "string"},
+        "limits_note": {"type": "string"},
         **_ERROR,
     },
 }

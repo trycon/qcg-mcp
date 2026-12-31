@@ -38,7 +38,7 @@ READ_ONLY = frozenset({
 })
 
 ADDITIVE = frozenset({
-    "create_qr_code", "create_folder", "create_form", "create_custom_role", "add_user",
+    "create_qr_code", "duplicate_qr_code", "create_folder", "create_form", "create_custom_role", "add_user",
     "activate_qr_code", "attach_form_to_qr", "attach_lead_list_to_qr",
     "move_qr_codes_to_folder", "unassign_qr_codes_from_folder", "update_folder",
     # more_tools.py — create_form_notification emails respondents' answers to

@@ -66,6 +66,8 @@ CASES = [
     ("restore_qr_codes", {"qrids": ["Qa", "Qb"]}, "POST", "qr/trash/restore/", {}, {"ids": ["Qa", "Qb"]}),
     ("get_qr_health", {}, "GET", "qr/health/", {}, None),
     ("update_qr_tags", {"qrid": "Qa", "tags": ["Summer", " menu "]}, "PATCH", "qr/Qa/tags/", {}, {"tags": "Summer, menu"}),
+    # Reads the original first (its mode, domain, password), then copies it (test_scova_qa_fixes.py).
+    ("duplicate_qr_code", {"qrid": "Qa"}, "GET", "qr/Qa/", {}, None),
     ("list_gs1_recalls", {}, "GET", "qr/gs1-recalls/", {}, None),
     ("create_gs1_recall", {"gtin": "09506000134352", "batch_lot_value": "L42", "message": "Do not use"}, "POST", "qr/gs1-recalls/", {}, {"gtin": "09506000134352", "batch_lot_value": "L42", "message": "Do not use"}),
     ("update_gs1_recall", {"recall_id": 3, "is_active": False}, "PATCH", "qr/gs1-recalls/3/", {}, {"is_active": False}),
@@ -118,7 +120,7 @@ def test_no_api_key_calls_nothing(api, tool):
 
 
 def test_writes_are_never_read_only():
-    writes = {"create_form_notification", "update_form_notification", "delete_form_notification", "restore_qr_codes", "update_qr_tags",
+    writes = {"create_form_notification", "update_form_notification", "delete_form_notification", "restore_qr_codes", "update_qr_tags", "duplicate_qr_code",
               "create_gs1_recall", "update_gs1_recall", "create_analytics_report", "resend_user_invitation", "deactivate_user", "reactivate_user"}
     for t in ONE_ENDPOINT:
         assert annotations_for(t.name)["readOnlyHint"] is (t.name not in writes), t.name

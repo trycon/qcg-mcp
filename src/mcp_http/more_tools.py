@@ -11,8 +11,9 @@ Left out on purpose (see the docs' "Available tools" page): permanent deletes
 downloads that produce a file or send an email to someone else, anything that
 needs a browser or an upload (bulk generation, Slack/HubSpot connect, SSL
 certificates), tracking-site API key generation (it returns a secret),
-changing a QR code's short URL (it breaks printed codes), and lead lists
-beyond the existing tools.
+and lead lists beyond the existing tools. Changing a QR code's short URL is
+update_qr_code's url_hash (it says that printed codes with the old link stop
+working), not a tool of its own.
 """
 
 import json
@@ -239,6 +240,131 @@ def _tags_of(qr: dict) -> list:
     if isinstance(current, str):
         return [t.strip() for t in current.split(",") if t.strip()]
     return [t for t in current or [] if isinstance(t, str)]
+
+
+def _duplicate_qr_code(a: dict, k: str):
+    """Copy a QR code the way the app's Duplicate menu does (qr-duplicate-dialog.tsx → POST qr/multi/, qcg-backend
+    QRCodeMultipleCopiesCreateUpdateView): one copy with the same category, content, mode and design; tags only when
+    asked (the dialog's "copy tags" starts off); the source's custom domain and password come along, its lead
+    capture doesn't. The copy gets its own short link. Answers with the new code's id, name and short link."""
+    if err := _missing(a, "qrid"):
+        return err
+    path, err = _path("qr/{qrid}/", a)
+    if err:
+        return err
+    source = scanova("GET", path, k)
+    if not isinstance(source, dict) or "error" in source:
+        return source
+    duo = source.get("dynamic_url_object") if isinstance(source.get("dynamic_url_object"), dict) else {}
+    name = (a.get("name") or "").strip() or f"{source.get('name') or 'QR Code'} (copy)"
+    body = {
+        "name": name,
+        "number_of_copies": 1,
+        "pattern_info": a.get("copy_design", True) is not False,
+        "tags": bool(a.get("copy_tags")) and bool(_tags_of(source)),
+        "domain": bool(duo.get("custom_domain") or duo.get("domain")),
+        "password": bool(source.get("is_password_protected") or duo.get("is_password_protected")),
+        "lead_list": False,
+        "form": False,
+        "high_accuracy_mode": False,
+        "is_copy": True,
+        "qrid": source.get("qrid") or str(a["qrid"]).strip(),
+        "qr_type": source.get("qr_type"),
+        # Never a legacy page marker on a copy (the dialog sends false; the backend clamps it too).
+        "is_page": False,
+        "has_qr": True,
+    }
+    out = scanova("POST", "qr/multi/", k, body=body)
+    if not isinstance(out, list) or not out or not isinstance(out[0], dict):
+        return out if isinstance(out, dict) and "error" in out else {"error": "The copy wasn't made: Scanova gave no new QR code back."}
+    new = out[0]
+    new_duo = new.get("dynamic_url_object") if isinstance(new.get("dynamic_url_object"), dict) else {}
+    return {
+        "qrid": new.get("qrid"),
+        "name": new.get("name"),
+        "short_url": new_duo.get("complete_url"),
+        "qr_type": new.get("qr_type"),
+        "qr_type_label": {"dy": "Dynamic", "st": "Static"}.get(new.get("qr_type")),
+        "tags": _tags_of(new),
+        "copied_from": {"qrid": body["qrid"], "name": source.get("name")},
+        "copied": {"design": body["pattern_info"], "tags": body["tags"], "custom_domain": body["domain"], "password": body["password"]},
+    }
+
+
+def _payment_row(p: dict) -> dict:
+    """One payment as list_payments gives it: the amount actually paid (Payment.amount, in Payment.currency, as the
+    app's payment history shows it), not the order's list price (a ₹0 payment read as ₹500, S22)."""
+    if not isinstance(p, dict):
+        return p
+    order = p.get("order") if isinstance(p.get("order"), dict) else {}
+    plan = order.get("plan") if isinstance(order.get("plan"), dict) else {}
+    pricing = order.get("pricing") if isinstance(order.get("pricing"), dict) else {}
+    gateway = p.get("payment_gateway")
+    return {
+        "id": p.get("id"),
+        "date": p.get("sale_date"),
+        "amount_paid": p.get("amount"),
+        "currency": p.get("currency"),
+        "plan": plan.get("name"),
+        "billing_period": pricing.get("name"),
+        "completed": p.get("completed"),
+        "payment_type": p.get("payment_type"),
+        "payment_method": p.get("payment_method"),
+        "gateway": gateway.get("name") if isinstance(gateway, dict) else gateway,
+        "has_invoice": p.get("has_invoice"),
+    }
+
+
+def _list_payments(a: dict, k: str):
+    out = scanova("GET", "payment/", k, params={"ordering": a.get("ordering"), "page": a.get("page")})
+    if isinstance(out, dict) and isinstance(out.get("results"), list):
+        return {**out, "results": [_payment_row(p) for p in out["results"]]}
+    if isinstance(out, list):
+        return [_payment_row(p) for p in out]
+    return out
+
+
+def _list_available_plans(a: dict, k: str):
+    """plans/available/ with each plan's live prices (plans/{id}/pricing/: each billing period's price) and its
+    features by name, so prices are quoted from Scanova, never from memory."""
+    out = scanova("GET", "plans/available/", k)
+    plans = out.get("results") if isinstance(out, dict) else out
+    if not isinstance(plans, list):
+        return out
+    rows = []
+    for plan in plans:
+        if not isinstance(plan, dict):
+            continue
+        pricing = scanova("GET", f"plans/{plan.get('id')}/pricing/", k) if str(plan.get("id", "")).isdigit() else None
+        prices = None
+        if isinstance(pricing, dict) and isinstance(pricing.get("pricing"), list):
+            prices = [
+                {"period": (p.get("pricing") or {}).get("name"), "days": (p.get("pricing") or {}).get("period"), "price": p.get("price")}
+                for p in pricing["pricing"] if isinstance(p, dict)
+            ]
+        quotas = [q for q in plan.get("quotas") or [] if isinstance(q, dict)]
+        seen = set()
+        features = []
+        for q in quotas:
+            if q.get("codename") in seen:
+                continue  # the first of duplicate rows is the one that applies (billing._first_rows)
+            seen.add(q.get("codename"))
+            value = q.get("value")
+            features.append({"name": q.get("name") or q.get("codename"), "included": bool(value),
+                             **({} if q.get("is_boolean") else {"limit": "unlimited" if value == -1 else value})})
+        rows.append({
+            "id": plan.get("id"), "slug": plan.get("slug"), "name": plan.get("name"), "description": plan.get("description"),
+            "plan_type": plan.get("plan_type"), "is_enterprise_plan": plan.get("is_enterprise_plan"),
+            "prices": prices, "features": features,
+        })
+    return {
+        "plans": rows,
+        "note": (
+            "prices: each billing period's price as Scanova's plan pricing stores it (null when it couldn't be read, "
+            "e.g. custom Enterprise pricing). The Upgrade page shows the price in the account's own currency, so "
+            "point there to buy and never quote a price that isn't listed here."
+        ),
+    }
 
 
 _RECALL_FIELDS = {
@@ -533,6 +659,26 @@ MORE_TOOLS: list[MoreTool] = [
         _update_qr_tags,
     ),
     MoreTool(
+        "duplicate_qr_code", "Duplicate a QR code", (
+            "Make a copy of a QR code, as the app's Duplicate menu does: same type, content, mode (Dynamic/Static) and "
+            "design, with its own new short link, under a new name (default \"<name> (copy)\"). Tags are copied only "
+            "with copy_tags. Use this for \"copy X as Y\", never a new code built by hand. Answers with the new "
+            "code's qrid, name and short_url."
+        ), "QR codes", "qr/multi/",
+        _input({
+            "qrid": {**_QRID, "description": "The QR code to copy: its qrid"},
+            "name": {"type": "string", "maxLength": 250, "description": "The copy's name (default: the original's name + \" (copy)\")"},
+            "copy_design": {"type": "boolean", "description": "Copy the design too (default true)"},
+            "copy_tags": {"type": "boolean", "description": "Copy the original's tags too (default false, as in the app)"},
+        }, ("qrid",)),
+        _object({
+            "qrid": {"type": "string"}, "name": {"type": "string"}, "short_url": {"type": ["string", "null"]},
+            "qr_type": {"type": "string"}, "qr_type_label": {"type": ["string", "null"]},
+            "tags": {"type": "array", "items": {"type": "string"}}, "copied_from": {"type": "object"}, "copied": {"type": "object"},
+        }),
+        _duplicate_qr_code,
+    ),
+    MoreTool(
         "list_gs1_recalls", "List GS1 recall notices",
         "List the account's GS1 batch/lot recall notices: which GTIN and batch, the message shown to people who scan an affected product, and whether each is active.",
         "QR codes", "qr/gs1-recalls/", _input({**_PAGE}),
@@ -628,8 +774,11 @@ MORE_TOOLS: list[MoreTool] = [
     # ── Plan & billing ──
     MoreTool(
         "list_available_plans", "List available plans",
-        "List the plans the account can move to, with their features and quotas.",
-        "Account & billing", "plans/available/", _input(), _list_of(), _get("plans/available/"),
+        "List the plans the account can move to, live from Scanova: each plan's name, its prices per billing period "
+        "and its features and limits by name. Quote plan names and prices only from this, never from memory.",
+        "Account & billing", "plans/available/", _input(),
+        _object({"plans": {"type": "array", "items": {"type": "object"}}, "note": {"type": "string"}}),
+        _list_available_plans,
     ),
     MoreTool(
         "get_downgrade_impact", "Check a downgrade's impact",
@@ -640,10 +789,12 @@ MORE_TOOLS: list[MoreTool] = [
     ),
     MoreTool(
         "list_payments", "List payments",
-        "The account's payment history: amount, date and status of each payment.",
+        "The account's payment history: for each payment the amount actually paid with its currency (amount_paid, "
+        "currency — a ₹0 payment is 0, whatever the plan's price), date, plan, billing period and status.",
         "Account & billing", "payment/",
         _input({"ordering": {"type": "string", "enum": ["-sale_date", "sale_date", "-amount", "amount"], "description": "Sort order: newest first (-sale_date), oldest first (sale_date), or by amount (-amount largest first)"}, **_PAGE}),
-        _list_of(), _get("payment/", lambda a: {"ordering": a.get("ordering"), "page": a.get("page")}),
+        _list_of({"id": {}, "date": {"type": ["string", "null"]}, "amount_paid": {}, "currency": {"type": ["string", "null"]}, "plan": {"type": ["string", "null"]}}),
+        _list_payments,
     ),
     MoreTool(
         "list_orders", "List orders",

@@ -80,9 +80,12 @@ def get_ai_page_quota(a: dict, api_key: str):
     quotas = ((plan.get("plan") or {}).get("quotas") or []) if isinstance(plan.get("plan"), dict) else []
     limit = next((q.get("value") for q in quotas if isinstance(q, dict) and q.get("codename") == QUOTA), None)
     if limit is None or limit == 0:
-        return {"limit": 0, "unlimited": False, "used": 0, "topups_remaining": 0, "remaining": 0, "note": "This plan doesn't include AI pages."}
+        # status keeps "AI Studio isn't on this plan" (locked, needs an upgrade) apart from "this month's credits are
+        # used up" (A1–A4 mixed the two up).
+        return {"limit": 0, "unlimited": False, "used": 0, "topups_remaining": 0, "remaining": 0, "status": "not_on_plan",
+                "note": "This plan doesn't include AI Studio (AI pages): it is locked and needs an upgrade."}
     if limit == -1:
-        return {"limit": -1, "unlimited": True, "used": None, "topups_remaining": None, "remaining": None}
+        return {"limit": -1, "unlimited": True, "used": None, "topups_remaining": None, "remaining": None, "status": "unlimited"}
     usage = scanova("GET", "ai-assistance/token-usage/", api_key)
     if _failed(usage):
         return usage if isinstance(usage, dict) else {"error": "Couldn't read this month's AI page usage."}
@@ -91,7 +94,9 @@ def get_ai_page_quota(a: dict, api_key: str):
     rows = topups.get("results") if isinstance(topups, dict) and isinstance(topups.get("results"), list) else topups if isinstance(topups, list) else []
     extra = sum(int(t.get("remaining") or 0) for t in rows if isinstance(t, dict) and t.get("quota_codename") == QUOTA)
     # The same rule Scanova applies before a generation (ExhaustCheck): used < plan + active top-ups.
-    return {"limit": int(limit), "unlimited": False, "used": used, "topups_remaining": extra, "remaining": max(int(limit) + extra - used, 0)}
+    remaining = max(int(limit) + extra - used, 0)
+    return {"limit": int(limit), "unlimited": False, "used": used, "topups_remaining": extra, "remaining": remaining,
+            "status": "used_up" if remaining == 0 else "available"}
 
 
 def get_ai_page(a: dict, api_key: str):
