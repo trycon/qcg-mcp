@@ -23,6 +23,38 @@ ALLOWED_TYPES = {"st": ("st",), "dy": ("dy",), "bt": ("st", "dy")}
 ALLOWED_LABELS = {"st": "Static only", "dy": "Dynamic only", "bt": "Static or Dynamic"}
 
 
+# What the app itself offers per type (qcg-frontend-next qr/quick/_type-logic.ts canBeDynamic / showTypeSelector /
+# defaultQrType), which wins over a category row that says otherwise: the database row is editable data and on QA
+# offered Static for App Deep Link (A6) while the app never does. Keyed by slug, lower-cased.
+# GS1 (A5): Scova makes it Dynamic only (a Scanova-hosted resolver); it is created in the app anyway.
+APP_QR_TYPE_RULES = {
+    "url": "bt", "map": "bt",
+    "phonenumber": "st", "email": "st", "sms": "st", "text": "st", "wifi": "st", "calendar": "st", "vcard": "st",
+    "appstore": "dy", "appdeeplink": "dy", "gs1": "dy",
+}
+
+
+def app_qr_types(slug, live) -> str | None:
+    """A category's allowed_qr_types as the app applies it: the app's rule for the type, else the live row's."""
+    return APP_QR_TYPE_RULES.get(str(slug or "").lower(), live)
+
+
+def with_app_qr_types(out):
+    """get_qr_categories' answer with each category's allowed_qr_types set by app_qr_types and a readable
+    allowed_modes ("Dynamic only"), so whoever drafts a code offers only the modes the type has."""
+    def fix(c):
+        if not isinstance(c, dict) or "slug" not in c:
+            return c
+        allowed = app_qr_types(c.get("slug"), c.get("allowed_qr_types"))
+        return {**c, "allowed_qr_types": allowed, "allowed_modes": ALLOWED_LABELS.get(allowed, c.get("allowed_qr_types_display"))}
+
+    if isinstance(out, list):
+        return [fix(c) for c in out]
+    if isinstance(out, dict) and "error" not in out:
+        return {k: [fix(c) for c in v] if isinstance(v, list) else v for k, v in out.items()}
+    return out
+
+
 def _fetch(api_key: str):
     """The raw category list, as GET qr/category/ answers it."""
     return scanova("GET", "qr/category/", api_key, params={"view_type": "all"})
@@ -41,7 +73,9 @@ def _rows(out) -> list[dict] | None:
     for group in groups:
         for c in group:
             if isinstance(c, dict) and isinstance(c.get("id"), int):
-                rows.setdefault(c["id"], {k: c.get(k) for k in ("id", "name", "slug", "allowed_qr_types")})
+                row = {k: c.get(k) for k in ("id", "name", "slug", "allowed_qr_types")}
+                row["allowed_qr_types"] = app_qr_types(row["slug"], row["allowed_qr_types"])
+                rows.setdefault(c["id"], row)
     return list(rows.values()) or None
 
 
@@ -103,10 +137,25 @@ def qr_type_error(row: dict, qr_type) -> dict | None:
         return None
     only = QR_TYPE_LABELS[allowed[0]]
     name = row.get("name") or "This category"
+    asked = QR_TYPE_LABELS.get(qr_type, qr_type)
     return field_error(
         "qr_type",
-        f"{name} QR codes can only be {only}: use qr_type \"{allowed[0]}\" ({only}) for this category.",
+        f"{name} QR codes can only be {only}, not {asked}: make it {only} (qr_type \"{allowed[0]}\"). "
+        f"Don't offer {asked} for this type.",
     )
+
+
+def check_qr_type(category, qr_type, api_key: str | None) -> dict | None:
+    """The field error for a qr_type the category doesn't allow (validate_qr_info's check, the same rule
+    create_qr_code applies); None when it's allowed or can't be told."""
+    if not qr_type or category in (None, ""):
+        return None
+    cid, row = resolve_category(category, api_key)
+    if row is None and cid in QR_CATEGORY_FIELDS:
+        known = QR_CATEGORY_FIELDS[cid]
+        rule = APP_QR_TYPE_RULES.get(known["slug"].lower())
+        row = {"name": known["name"], "allowed_qr_types": rule} if rule else None
+    return qr_type_error(row, qr_type) if row else None
 
 
 def prepare_create(params: dict, api_key: str | None):

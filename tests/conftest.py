@@ -51,6 +51,19 @@ def _no_live_categories(monkeypatch):
     monkeypatch.setattr(qr_categories, "_fetch", lambda api_key: {"error": "offline in tests", "status_code": 503})
 
 
+@pytest.fixture(autouse=True)
+def _no_live_api(monkeypatch):
+    """No test reaches a real server: a request no test faked fails at once as a connection error (tools now read a
+    code back after saving it, and that read must never go out). Tests fake requests.get/post/request themselves."""
+    import requests
+
+    def offline(self, request, *args, **kwargs):
+        raise requests.ConnectionError(f"offline in tests: {request.method} {request.url}")
+
+    # The transport, under every layer tests fake (requests.get/request, request_language's Session wrapper).
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", offline)
+
+
 def post(body: dict, headers: dict | None = None):
     assert _client is not None
     return _client.post("/mcp", json=body, headers=headers or {})

@@ -5,6 +5,7 @@ All values sourced from the live Scanova docs MCP:
   https://docs.scanova.io/mcp → /api-reference/references/pattern-info.mdx
 """
 import json
+import re
 
 import requests
 
@@ -39,8 +40,48 @@ EYE_SHAPES = [
 # Decorative shape containers that wrap the whole QR code
 SHAPE_CONTAINER_IDS = ["1", "2", "3", "4", "5", "6", "7"]
 
-# Frame IDs 1–5 (omit to have no frame)
-FRAME_IDS = [1, 2, 3, 4, 5]
+# Frames per frame category, as the app draws them (qcg-frontend-next lib/qr/frames-data.ts FRAME_COUNTS and
+# PER_FRAME): category → {frame id: (default text, its font size)}. A frame listed with text carries a text the app
+# draws even when the saved design has none, and that text can be changed (frame_text); a frame left out of its
+# category's map has no text. qcg-backend's frame.json allows the same ids (url 1–11, event 1–6, …).
+FRAME_COUNTS = {
+    "document": 10, "url": 11, "sMedia": 10, "map": 10, "image": 11, "mixedCategory": 37, "event": 6,
+    "feedback": 6, "restaurant": 5, "realEstate": 6, "wedding": 8, "businessCard": 2, "dynamicVCard": 2,
+}
+FRAME_TEXTS = {
+    "document": {1: ("View File", 9.15), 2: ("SCAN ME", 7.1), 3: ("Document", 12), 4: ("DOWNLOAD FILE", 6.7),
+                 5: ("View Document", 9.15), 6: ("See Manual", 8.5), 7: ("VIEW FILE", 8.1), 8: ("VIEW NOTES", 7.8),
+                 9: ("DOWNLOAD NOTES", 6.8), 10: ("SEE MENU", 11)},
+    "url": {1: ("Our Website", 10.7), 2: ("Scan Me", 9.85), 3: ("Our Website", 10.9), 4: ("Visit Website", 8.75),
+            8: ("SCAN ME", 8.62), 9: ("Website", 10.1), 10: ("Visit Us", 12), 11: ("NUESTRO SITIO WEB", 10.2)},
+    "image": {1: ("SCAN FOR IMAGES", 10.11), 2: ("IMAGE", 11.06), 3: ("SCAN ME", 9.77), 4: ("SCAN FOR IMAGES", 7.5),
+              5: ("IMAGE ALBUM", 7.24), 6: ("SCAN TO VIEW IMAGES", 5.03), 7: ("DOWNLOAD IMAGES", 8.45),
+              8: ("SCAN FOR PHOTOS", 8.09), 9: ("Image", 10.45)},
+    "map": {2: ("Locate Us", 10.6), 3: ("SCAN ME", 9.9), 4: ("Scan Me", 10.75), 5: ("LOCATION", 9.2),
+            6: ("SCAN ME", 8), 7: ("Locate Us", 9.03), 8: ("Our Location", 8.84)},
+    "sMedia": {1: ("Follow on Twitter", 8.38), 4: ("FOLLOW US", 9.26), 6: ("WhatsApp Us", 8.52),
+               7: ("FOLLOW US ON FACEBOOK", 6.32), 8: ("LIKE US", 8.15), 9: ("SCAN & FOLLOW", 11.96)},
+    "event": {1: ("SCAN TO JOIN", 8.1), 2: ("Join Event", 10.4), 3: ("ADD TO CALENDAR", 7),
+              4: ("JOIN THE CELEBRATION", 7), 5: ("SCAN TO RSVP", 10.8)},
+    "feedback": {1: ("SCAN ME", 12.1), 2: ("SHARE FEEDBACK", 9.15), 3: ("LEAVE A REVIEW", 12), 4: ("RATE US", 12.06),
+                 5: ("QUICK SURVEY", 12.3)},
+    "restaurant": {1: ("SCAN TO VIEW OUR MENU", 17.8), 2: ("SCAN FOR MENU", 14.2), 3: ("Scan Me To View Our Menu", 11.95),
+                   4: ("SCAN TO VIEW OUR MENU", 17.8), 5: ("MENU", 38)},
+    "realEstate": {4: ("SCAN HERE", 9.12), 5: ("SCAN ME", 14.15), 6: ("EXPLORE", 10.02)},
+    "wedding": {2: ("SAVE THE DATE", 7.55), 3: ("YOU ARE INVITED", 6), 5: ("YOU ARE INVITED", 4.51),
+                6: ("SCAN TO JOIN", 5.77), 7: ("JOIN THE CELEBRATION", 8), 8: ("SCAN TO RSVP", 9.37)},
+    "businessCard": {1: ("SAVE MY CONTACT", 8), 2: ("ADD TO CONTACTS", 5.4)},
+    "dynamicVCard": {1: ("SAVE MY CONTACT", 8)},
+    "mixedCategory": {10: ("SCAN ME", 40.75), 11: ("SCAN ME", 47), 12: ("SCAN ME", 27.5), 15: ("SCAN ME", 31.07),
+                      16: ("SCAN ME", 43.5), 28: ("Scan Me", 31.7)},
+}
+
+# Frame IDs of the default frame category, url (omit to have no frame); other categories: FRAME_COUNTS.
+FRAME_IDS = list(range(1, FRAME_COUNTS["url"] + 1))
+
+# qcg-backend patterns/components/logo.json: a logo image is an https URL ending in .png, .jpg, .jpeg or .svg (no
+# query string), lower case. Anything else fails the whole save with a schema error.
+LOGO_URL_PATTERN = re.compile(r"^https://[^?]+\.(png|jpg|svg|jpeg)$")
 
 ERROR_CORRECTION_LEVELS = {
     "L": "Low — 7% recovery, highest data capacity",
@@ -61,15 +102,56 @@ TEXT_PLACEMENTS = [
     "top-left", "top-right", "bottom-left", "bottom-right",
 ]
 
-# Frame IDs that support custom text, keyed by QR category slug
-FRAMES_WITH_CUSTOM_TEXT = {
-    "businessCard": [1],
-    "document": [3],
-    "dynamicVCard": [1],
-    "feedback": [3],
-    "map": [6],
-    "url": [10],
-}
+# Frame IDs that support custom text, keyed by frame category: every frame that has a text (FRAME_TEXTS). This
+# used to list one frame per category (url: [10]) although url frames stop at 11 and eight of them carry text.
+FRAMES_WITH_CUSTOM_TEXT = {category: sorted(texts) for category, texts in FRAME_TEXTS.items()}
+
+
+def frame_catalog() -> dict:
+    """Every frame category's frames for get_qr_design_options: {category: {"ids": "1–11", "default_texts":
+    {id: text}, "no_text": [ids]}}."""
+    out = {}
+    for category, count in FRAME_COUNTS.items():
+        texts = FRAME_TEXTS.get(category, {})
+        out[category] = {
+            "ids": f"1–{count}",
+            "default_texts": {str(i): t for i, (t, _) in sorted(texts.items())},
+            "no_text": [i for i in range(1, count + 1) if i not in texts],
+        }
+    return out
+
+
+def frame_problem(frame_id, frame_category, frame_text) -> str | None:
+    """Why this frame can't be saved as asked, or None: an id the category doesn't have (the backend refuses it), or
+    a text on a frame that has none (the app has nowhere to draw it, so it would silently not show)."""
+    if frame_id is None:
+        return None
+    category = frame_category or "url"
+    count = FRAME_COUNTS.get(category)
+    if count is None:
+        return f"Unknown frame category {category!r}. Use one of: {', '.join(FRAME_COUNTS)}."
+    try:
+        fid = int(frame_id)
+    except (TypeError, ValueError):
+        return f"frame_id must be a number from 1 to {count}."
+    if not 1 <= fid <= count:
+        return f"The {category} frames are 1 to {count}; there is no frame {fid}."
+    if frame_text and fid not in FRAME_TEXTS.get(category, {}):
+        with_text = ", ".join(str(i) for i in sorted(FRAME_TEXTS.get(category, {})))
+        return (f"{category} frame {fid} has no text, so \"{frame_text}\" wouldn't show. Frames with a text: "
+                f"{with_text or 'none'}.")
+    return None
+
+
+def logo_problem(logo_url) -> str | None:
+    """Why the backend would refuse this logo URL (logo.json), or None. Empty removes the logo."""
+    if not logo_url:
+        return None
+    if not LOGO_URL_PATTERN.match(str(logo_url)):
+        return ("The logo must be an https link to a .png, .jpg, .jpeg or .svg file (lower-case extension, no ?query), "
+                f"e.g. https://example.com/logo.png. {logo_url!r} isn't one; upload it to the media library "
+                "(upload_media) and use that link.")
+    return None
 
 DESIGN_OPTIONS = {
     "data_patterns": DATA_PATTERNS,
@@ -85,16 +167,24 @@ DESIGN_OPTIONS = {
         "values": SHAPE_CONTAINER_IDS,
     },
     "frame_ids": {
-        "description": "Decorative frame/badge around the QR code (optional). IDs 1–5. "
-                       "Omit or set to null for no frame.",
+        "description": "Decorative frame/badge around the QR code (optional), for the default frame category url: "
+                       "IDs 1–11. Other frame categories have their own ids (frames). Omit for no frame.",
         "values": FRAME_IDS,
+    },
+    "frames": {
+        "description": (
+            "Every frame category's frame ids and the text each frame shows by default (default_texts; no_text: "
+            "frames without a text). A frame saved without frame_text shows its default text, in the preview and "
+            "the app alike. To show other words (e.g. \"Scan me\"), pass frame_text with a frame that has a text."
+        ),
+        "values": frame_catalog(),
     },
     "error_correction": ERROR_CORRECTION_LEVELS,
     "available_fonts": AVAILABLE_FONTS,
     "text_placements": TEXT_PLACEMENTS,
     "frames_with_custom_text": FRAMES_WITH_CUSTOM_TEXT,
     "dot_scale": "Integer 10–100. Controls module (dot) size — lower = more spacing between dots.",
-    "logo_url": "HTTPS URL of an image to embed in the QR center. Keep logo ≤ 30% of QR area.",
+    "logo_url": "HTTPS URL of a .png, .jpg, .jpeg or .svg image (no ?query) to embed in the QR center. Keep logo ≤ 30% of QR area.",
     "padding": "Integer — quiet zone margin around the QR code.",
     "background_color": "Hex #RRGGBB. Set to empty string '' for transparent background.",
     "tips": [
@@ -103,7 +193,8 @@ DESIGN_OPTIONS = {
         "gradient_style 'None' with a single start_color = solid color (no gradient).",
         "eye_inner_color and eye_outer_color can be set independently for multi-tone eyes.",
         "frame_category should match the QR code type slug (e.g. 'url', 'document', 'map').",
-        "frame_text is only supported on specific frame_id + frame_category combinations.",
+        "frame_text works on every frame that has a text (frames.default_texts); without it the frame shows its "
+        "default text, e.g. url frame 1 \"Our Website\", url frame 2 \"Scan Me\".",
         "shape_container wraps the entire QR; frame wraps just the QR scan area.",
     ],
 }
@@ -116,6 +207,13 @@ DESIGN_OPTIONS = {
 # dataInfo.logo is an object (qcg-backend qr_manager/json_schema/patterns/components/logo.json); these are the app's
 # defaults for a new logo (qcg-frontend-next logo designer: excavated, size 30, margin 2).
 LOGO_DEFAULTS = {"source": "logo", "excavated": True, "size": 30, "margin": 2}
+
+
+def _int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _logo_object(existing, logo_url):
@@ -149,6 +247,7 @@ def build_pattern_info(
     frame_text: str = None,
     frame_text_placement: str = "center",
     frame_text_font: str = "Montserrat",
+    frame_text_size: float = None,
     shape_id: str = None,
     shape_stroke_color: str = None,
     shape_bg_color: str = "#FFFFFF",
@@ -200,12 +299,20 @@ def build_pattern_info(
             "bgColor": frame_bg_color,
             "category": frame_category,
         }
-        if frame_text:
+        # The app draws a frame's own default text when the saved design has none, while previews drew nothing:
+        # the preview said "Scan me", the code said "Our Website" (A13). The text is always written out — the one
+        # asked for, or the frame's default — so the preview and the saved code show the same words.
+        default = FRAME_TEXTS.get(frame_category or "url", {}).get(_int(frame_id))
+        text = frame_text or (default[0] if default else None)
+        if text:
             frame["textConfig"] = {
-                "text": frame_text,
+                "text": text,
                 "placement": frame_text_placement,
                 "fontFamily": frame_text_font,
             }
+            size = frame_text_size if frame_text_size is not None else (default[1] if default else None)
+            if size is not None:
+                frame["textConfig"]["fontSize"] = size
         obj["frame"] = frame
 
     if shape_id is not None:
@@ -263,6 +370,7 @@ def extract_design_args(pi: dict) -> dict:
             if "text" in tc:        args["frame_text"] = tc["text"]
             if "placement" in tc:   args["frame_text_placement"] = tc["placement"]
             if "fontFamily" in tc:  args["frame_text_font"] = tc["fontFamily"]
+            if "fontSize" in tc:    args["frame_text_size"] = tc["fontSize"]
     shape = pi.get("shape")
     if shape:
         if "id" in shape:        args["shape_id"] = shape["id"]
@@ -273,6 +381,54 @@ def extract_design_args(pi: dict) -> dict:
         if "strokeWidth" in shape: args["shape_stroke_width"] = shape["strokeWidth"]
         if "margin" in shape:    args["shape_margin"] = shape["margin"]
     return args
+
+
+def design_summary(pi) -> dict | None:
+    """A saved design in plain terms (colours, dot pattern, eyes, frame and its text, logo, shape), from the
+    pattern_info the API gives back — so a reply describes what the code really has, not what was asked for."""
+    if isinstance(pi, str):
+        try:
+            pi = json.loads(pi)
+        except (json.JSONDecodeError, TypeError):
+            return None
+    if not isinstance(pi, dict):
+        return None
+    di = pi.get("dataInfo") or {}
+    eye = (pi.get("eyeInfo") or {}).get("TL") or {}
+    frame = pi.get("frame") if isinstance(pi.get("frame"), dict) else None
+    logo = di.get("logo")
+    shape = pi.get("shape") if isinstance(pi.get("shape"), dict) else None
+    return {
+        "pattern": di.get("pattern"),
+        "color": di.get("startColor"),
+        "gradient": None if di.get("gradientStyle") in (None, "None") else
+        {"style": di.get("gradientStyle"), "end_color": di.get("endColor")},
+        "background_color": pi.get("backGroundColor"),
+        "eye_shape": eye.get("shape"),
+        "eye_colors": {"inner": eye.get("innerEyeColor"), "outer": eye.get("outerEyeColor")} if eye else None,
+        "frame": {
+            "id": frame.get("id"), "category": frame.get("category"),
+            "text": (frame.get("textConfig") or {}).get("text"), "color": frame.get("primaryColor"),
+        } if frame else None,
+        "logo": (logo.get("url") if isinstance(logo, dict) else logo) or None,
+        "shape": shape.get("id") if shape else None,
+        "error_correction": pi.get("errorCorrection"),
+    }
+
+
+def design_differences(asked: dict, saved: dict | None) -> list:
+    """What the saved design doesn't have of the asked one (both design_summary shapes); [] when it matches."""
+    if not saved:
+        return ["the saved design couldn't be read back"]
+    diffs = []
+    for key in ("pattern", "color", "background_color", "eye_shape", "logo", "shape"):
+        if asked.get(key) is not None and str(asked.get(key)).lower() != str(saved.get(key)).lower():
+            diffs.append(f"{key}: asked {asked.get(key)!r}, saved {saved.get(key)!r}")
+    af, sf = asked.get("frame") or {}, saved.get("frame") or {}
+    for key in ("id", "text"):
+        if af.get(key) is not None and af.get(key) != sf.get(key):
+            diffs.append(f"frame {key}: asked {af.get(key)!r}, saved {sf.get(key)!r}")
+    return diffs
 
 
 def apply_design(qrid: str, pattern_info_json: str, api_key: str) -> dict:

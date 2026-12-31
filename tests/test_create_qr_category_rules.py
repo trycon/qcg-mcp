@@ -55,7 +55,8 @@ def test_both_allowed_passes_through(monkeypatch):
     sent = {}
     monkeypatch.setattr(dispatcher, "create_qr_code", lambda params, api_key: sent.update(params) or {"qrid": "Q1"})
     r = dispatcher._create_qr_code_handler({"params": {"category": 1, "qr_type": "st", "info": "{}"}}, api_key="k")
-    assert r == {"qrid": "Q1"} and sent["qr_type"] == "st"
+    # The answer also carries what was read back (saved); here the read-back is offline.
+    assert r["qrid"] == "Q1" and sent["qr_type"] == "st"
 
 
 def test_missing_qr_type_filled_when_only_one_allowed(monkeypatch):

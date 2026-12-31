@@ -31,8 +31,9 @@ def test_per_type_and_total_limits_with_usage(monkeypatch):
     monkeypatch.setattr(billing, "scanova", stats)
     out = billing.get_current_plan(api_key="k")
     limits = out["qr_code_limits"]
-    assert limits["total"] == {"quota": "TOTAL_QR_CODES", "limit": None, "unlimited": True, "used": 5, "remaining": None}
-    assert limits["dynamic"] == {"quota": "DYNAMIC_QR_CODES", "limit": 3, "unlimited": False, "used": 3, "remaining": 0}
+    # Readable names, never the raw codes (QCG-21110).
+    assert limits["total"] == {"quota": "QR Codes (all types)", "limit": None, "unlimited": True, "used": 5, "remaining": None}
+    assert limits["dynamic"] == {"quota": "Dynamic QR Codes", "limit": 3, "unlimited": False, "used": 3, "remaining": 0}
     assert limits["static"]["remaining"] == 8
     assert seen["path"] == "auth/stats/" and "account_dynamic_qr_count" in seen["params"]["fields"]
     assert "dynamic_qr_count" not in seen["params"]["fields"].split(",")

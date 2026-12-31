@@ -61,7 +61,7 @@ def test_quota_counts_plan_topups_and_usage(api):
     api.routes[("GET", "ai-assistance/token-usage/")] = {"token_used": 9}
     api.routes[("GET", "plans/quota-topups/")] = [{"quota_codename": "AI_QR_TOKENS", "remaining": 5}, {"quota_codename": "QR_CODES", "remaining": 100}]
     out = execute_tool("get_ai_page_quota", {}, KEY)
-    assert out == {"limit": 10, "unlimited": False, "used": 9, "topups_remaining": 5, "remaining": 6}
+    assert out == {"limit": 10, "unlimited": False, "used": 9, "topups_remaining": 5, "remaining": 6, "status": "available"}
     assert all(c["auth"] == KEY for c in api.calls)  # the customer's own credential, as given
 
 

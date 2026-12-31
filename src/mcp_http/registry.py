@@ -117,7 +117,8 @@ def list_mcp_tools():
             "Get QR code categories",
             (
                 "List the account's QR code categories (Website URL, vCard, WiFi, SMS, Calendar, Document, etc.) with "
-                "id, name, slug and allowed_qr_types: st = Static only, dy = Dynamic only, bt = Static or Dynamic. "
+                "id, name, slug and allowed_qr_types: st = Static only, dy = Dynamic only, bt = Static or Dynamic "
+                "(allowed_modes says it in words; it follows the app's rules per type). Offer only those modes. "
                 "Use it to pick a category and a qr_type the category allows before proposing or creating a QR code."
             ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
@@ -141,6 +142,8 @@ def list_mcp_tools():
             (
                 "Validate a category + info JSON payload before calling create_qr_code or update_qr_code — "
                 "catches malformed JSON, missing required fields, and invalid URLs/emails ahead of time. "
+                "Give qr_type to check the mode too (a type that is Dynamic or Static only says so). A broken link "
+                "comes back as url_problem (the link as given and a suggested fix): never use the fix without asking. "
                 "Call get_qr_category_fields first if you're unsure of the expected shape for a category."
             ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
@@ -165,7 +168,12 @@ def list_mcp_tools():
                 "before anything is created. Page types (Custom Page, Wedding, Coupon, Product, Event, Business Card, "
                 "Restaurant, Feedback, Real Estate) are made with create_page, never this tool: the answer then carries "
                 "use_tool \"create_page\" and page_category. Document, Social Media, Audio, Image, Link Page and GS1 "
-                "are made in the Scanova app."
+                "are made in the Scanova app. "
+                "Give the design in params.design (the same fields as set_qr_design), not a hand-written pattern_info. "
+                "A broken link is refused with url_problem (the link as given and a suggested fix): ask the user "
+                "before using the fix. On success, `saved` is what the code really has (mode, tags, short_url, design) "
+                "and not_applied lists anything asked for that wasn't saved: report from these. A failure carries "
+                "Scanova's reason in `message`."
             ),
             WRITE_TOOL_ANNOTATIONS_JSON,
             {"type": "object", "properties": {"params": CREATE_QR_PARAMS_SCHEMA}, "required": ["params"]},
@@ -192,7 +200,8 @@ def list_mcp_tools():
                 "Return the full catalog of available QR design options: all data pattern names, "
                 "gradient styles, eye shape codes, frame IDs, error correction levels, fonts, "
                 "and design tips. Use this before calling set_qr_design so users can see and "
-                "choose from available options without writing any JSON."
+                "choose from available options without writing any JSON. frames lists every frame category's ids "
+                "and each frame's default text; frame_text replaces that text."
             ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             {"type": "object", "properties": {}},
@@ -205,7 +214,9 @@ def list_mcp_tools():
                 "Only the fields you specify are changed — all other design settings (eye shape, pattern, "
                 "colors, frame, etc.) are automatically preserved from the current design. "
                 "Internally fetches the existing design and merges your changes on top. "
-                "Call get_qr_design_options first to show users available patterns, eye shapes, and frames."
+                "Call get_qr_design_options first to show users available patterns, eye shapes, and frames. "
+                "The answer's saved_design is the design read back after saving, and not_applied lists anything "
+                "asked for that the code doesn't have: describe the result from these, never from the request."
             ),
             WRITE_TOOL_ANNOTATIONS_JSON,
             SET_QR_DESIGN_SCHEMA,
@@ -259,7 +270,9 @@ def list_mcp_tools():
             "Update QR code",
             (
                 "Update an existing QR code: only the fields given change, everything else stays as it is "
-                "(e.g. to rename, give qrid and params.name)."
+                "(e.g. to rename, give qrid and params.name). params.url_hash changes a Dynamic code's short link: "
+                "printed codes with the old link stop working, so warn the user first; the answer's short_link has "
+                "the new link and that warning."
             ),
             WRITE_TOOL_ANNOTATIONS_JSON,
             {
@@ -314,7 +327,11 @@ def list_mcp_tools():
         _tool(
             "create_folder",
             "Create folder",
-            "Create a new folder to organize QR codes or pages",
+            (
+                "Create a new folder to organize QR codes or pages. With qr_code_ids, the codes are moved into it in "
+                "the same step: the answer's moved lists the codes moved and failed the ones that weren't, with the "
+                "reason. Report only the codes in moved."
+            ),
             WRITE_TOOL_ANNOTATIONS_JSON,
             CREATE_FOLDER_SCHEMA,
         ),
@@ -533,10 +550,15 @@ def list_mcp_tools():
             "get_current_plan",
             "Get current plan",
             (
-                "Retrieve the account's active subscription plan — expiry, billing state, and the full quota list it "
-                "grants. qr_code_limits sums up the QR code caps: total (TOTAL_QR_CODES, all codes together), dynamic "
-                "(DYNAMIC_QR_CODES) and static (STATIC_QR_CODES), each with limit, unlimited, used and remaining. Check "
-                "a \"limit reached\" message (even one the user pastes) against them before explaining it."
+                "Retrieve the account's active subscription plan — expiry, billing state, and every limit the app "
+                "shows (limits: QR codes, users, custom domains, leads, API keys, analytics email reports, AI Studio "
+                "credits…), each by name with limit, used, remaining and status (not_on_plan, used_up, available, "
+                "unlimited, included), plus analytics_level and the plan's features by name. qr_code_limits sums up "
+                "the QR code caps: total (all codes together), dynamic and static, each with limit, unlimited, used and "
+                "remaining. Check a \"limit reached\" message (even one the user pastes) against them before explaining "
+                "it. \"Not on this plan\" means an upgrade, never \"used up\". Each limit also has description (what it "
+                "unlocks) and when_missing (what to suggest); sso says how single sign-on is obtained. Never answer a "
+                "plan or feature question without calling this first."
             ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             GET_CURRENT_PLAN_SCHEMA,

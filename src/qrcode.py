@@ -99,10 +99,34 @@ def _download_result(resp, qrid: str, default_type: str) -> dict:
     out = {"success": True, "content_type": content_type, "size_bytes": len(resp.content)}
     if len(resp.content) <= MAX_INLINE_BYTES:
         return {**out, "data_base64": base64.b64encode(resp.content).decode("utf-8")}
-    return {**out, "note": (
+    # Scanova has no download-link endpoint, so a file too big to inline comes with the link to the code's page,
+    # where the app's Download button gives the same file (B: "the file is too large" left the user with nothing).
+    page = f"{APP_BASE_URL}/qr/{qrid}"
+    return {**out, "download_page_url": page, "note": (
         f"The file is {len(resp.content) // 1024} KB, too large to include here. Download it from the QR code's page "
-        f"in the app ({APP_BASE_URL}/qr/{qrid}), or ask for a smaller size or an SVG."
+        f"in the app ({page}), or ask for a smaller size or an SVG."
     )}
+
+
+# Formats that carry the code's own colours. for_print=true makes Scanova send a black-and-white PDF whatever `file`
+# says (qcg-backend QRCodeDownloadView: printable_qr_code), so "an SVG for print" came back as a colourless PDF (A23).
+_VECTOR_OR_IMAGE = {"svg", "eps", "png", "jpg", "jpeg"}
+
+
+def _download_params(params):
+    """(params to send, note or None): for_print is dropped when a file format other than pdf is asked for, so the
+    file comes in that format with the code's saved colours."""
+    if not isinstance(params, dict):
+        return params, None
+    fmt = str(params.get("file") or "").lower()
+    printing = params.get("for_print") in (True, "true", "True", 1, "1")
+    if printing and fmt in _VECTOR_OR_IMAGE:
+        kept = {k: v for k, v in params.items() if k != "for_print"}
+        return kept, (f"Sent as {fmt.upper()} in the code's own colours: for_print makes a black-and-white PDF and "
+                      f"would have ignored the {fmt.upper()} format.")
+    if printing:
+        return params, "for_print: a black-and-white PDF made for printing (the code's colours are not used)."
+    return params, None
 
 
 def _json_fields(params: dict) -> dict:
@@ -240,11 +264,13 @@ def download_qr_code(qrid=None, params=None, api_key=None):
     if not qrid:
         return field_error("qrid", REQUIRED)
 
+    params, note = _download_params(params)
     headers = {"Authorization": f"{api_key}"}
     try:
         resp = requests.get(f"{_BASE}/qr/{qrid}/download/", headers=headers, params=params)
         if resp.status_code == 200:
-            return _download_result(resp, qrid, "image/png")
+            out = _download_result(resp, qrid, "image/png")
+            return {**out, "format_note": note} if note else out
         return api_result(resp)
     except requests.RequestException as e:
         return {"error": f"API request failed: {str(e)}"}
