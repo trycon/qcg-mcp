@@ -936,4 +936,9 @@ from mcp_http.ai_page_tools import AI_PAGE_TOOLS  # noqa: E402
 
 MORE_TOOLS += AI_PAGE_TOOLS
 
+# Several codes as one ZIP through the app's bulk download job (bulk_download_tools.py).
+from mcp_http.bulk_download_tools import BULK_DOWNLOAD_TOOLS  # noqa: E402
+
+MORE_TOOLS += BULK_DOWNLOAD_TOOLS
+
 MORE_TOOLS_BY_NAME: dict[str, MoreTool] = {t.name: t for t in MORE_TOOLS}
