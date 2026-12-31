@@ -280,7 +280,10 @@ def test_current_plan_limits_by_name(monkeypatch):
     ai = limits["AI Studio credits (AI landing pages, per month)"]
     assert (ai["limit"], ai["extra_from_topups"], ai["remaining"]) == (15, 5, 11)
     assert out["analytics_level"] == "Advanced Analytics"
-    assert "quotas" not in out["plan"] and "SHARED_USERS" not in json.dumps(out["limits"])
+    # Raw codes only as the machine key `code`, never in a text field.
+    assert "quotas" not in out["plan"]
+    text = json.dumps([{k: v for k, v in e.items() if k != "code"} for e in out["limits"]])
+    assert "SHARED_USERS" not in text
 
 
 def test_ai_quota_tells_locked_from_used_up(monkeypatch):

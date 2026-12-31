@@ -572,7 +572,10 @@ GET_CURRENT_PLAN_OUTPUT = {
             "items": {
                 "type": "object",
                 "properties": {
+                    "code": {"type": "string", "description": "Machine key only; never shown to the user"},
                     "name": {"type": "string"},
+                    "description": {"type": "string", "description": "What it unlocks (Scanova's own text; may be empty)"},
+                    "when_missing": {"type": "string", "description": "What to suggest when it isn't on the plan or is used up"},
                     "status": {"type": "string", "enum": ["not_on_plan", "used_up", "available", "unlimited", "included"]},
                     "status_text": {"type": "string"},
                     "limit": {"type": ["integer", "null"]},
@@ -583,6 +586,7 @@ GET_CURRENT_PLAN_OUTPUT = {
             },
         },
         "analytics_level": {"type": "string"},
+        "sso": {"type": "object", "description": "How single sign-on is obtained (not a plan quota)"},
         "limits_note": {"type": "string"},
         **_ERROR,
     },

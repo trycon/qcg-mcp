@@ -42,8 +42,40 @@ PLAN_LIMITS = (
     ("AI_QR_TOKENS", "AI Studio credits (AI landing pages, per month)", ("ai_tokens",)),
     ("AI_QR_CODE", "AI QR Code designs", None),
     ("AI_ANALYTICS_LIMIT", "AI Insights (analytics questions)", None),
+    ("QR_ANALYTICS_ADVANCED", "Advanced analytics", None),
+    # A per-operation ceiling, not a running count (qcg-backend ExhaustCheck._PER_REQUEST_CODES): rows per bulk job.
+    ("BULK_OPERATION", "Bulk operation batch size (QR codes per operation)", None),
+    ("POWERED_BY_SCANOVA", "White label (no \"Powered by Scanova\" mark)", None),
 )
 _LABELS = {code: label for code, label, _ in PLAN_LIMITS}
+
+# What to suggest when a limit isn't on the plan or is used up. Generic, plus the cases where the app's behaviour
+# without the quota is worth saying (qcg-backend analytics/views.py and analytics/permissions.py AdvanceAnalyticsView:
+# without QR_ANALYTICS_ADVANCED only total scan counts are served; every plan may query up to
+# settings.ANALYTICS_LIMIT_DURATION = 730 days per request, from 2022-01-01).
+_WHEN_MISSING = {
+    "QR_ANALYTICS_ADVANCED": (
+        "Without Advanced analytics the plan gets basic analytics: total scan counts only (no breakdown by date, "
+        "location, device or browser), over any range up to 730 days per query. Upgrade for the breakdowns."
+    ),
+    "BULK_OPERATION": (
+        "Split the job into batches no bigger than this limit, or upgrade for bigger batches."
+    ),
+    "POWERED_BY_SCANOVA": "Landing pages show the \"Powered by Scanova\" mark; upgrade to remove it.",
+    "AI_QR_TOKENS": "Wait for the monthly reset (the first of the month), buy a credit top-up, or upgrade.",
+}
+_NOT_ON_PLAN = "Not included in this plan: upgrade on the Upgrade page to get it."
+_USED_UP = "All used: free some up (delete or archive unused ones) or upgrade for a higher limit."
+
+# SSO is no plan quota in qcg-backend: Scanova's team sets it up per account (authentication SSOSetup, WorkOS or
+# BoxyHQ), in practice for Enterprise customers. Reported as a feature so it is never said to be "on the plan".
+SSO_FEATURE = {
+    "code": "SSO",
+    "name": "Single sign-on (SSO)",
+    "description": "Sign in through the company's identity provider (Okta, Microsoft Entra ID, Google Workspace…).",
+    "status": "contact_sales",
+    "when_missing": "SSO isn't a plan setting: Scanova's team sets it up for Enterprise accounts. Suggest contacting sales or support.",
+}
 _QR_LABELS = {"TOTAL_QR_CODES": "QR Codes (all types)", "DYNAMIC_QR_CODES": "Dynamic QR Codes", "STATIC_QR_CODES": "Static QR Codes"}
 
 LIMITS_NOTE = (
@@ -52,7 +84,9 @@ LIMITS_NOTE = (
     "available, unlimited, included (an on/off feature that is on). limit is the plan's figure plus "
     "extra_from_topups. used null means usage couldn't be read: give the limit only. analytics_level is the scan "
     "analytics the plan has (as the Subscription page shows it); scans are never capped unless a Scans limit is "
-    "listed. Quote these names and numbers, not plan.features or anything remembered."
+    "listed. Quote these names and numbers, not plan.features or anything remembered. Each limit's description "
+    "says what it unlocks and when_missing what to suggest; code is a machine key, never to be shown. sso says how "
+    "single sign-on is obtained (it is not a plan quota)."
 )
 
 
@@ -203,15 +237,34 @@ def plan_limits(plan: dict, api_key: str) -> dict:
             elif source[0] == "ai_tokens":
                 usage = scanova("GET", "ai-assistance/token-usage/", api_key)
                 used = _number(usage.get("token_used")) if isinstance(usage, dict) else None
-        limits.append(limit_entry(name, row, used, topups.get(code, 0)))
+        limits.append(described(code, row, limit_entry(name, row, used, topups.get(code, 0))))
     features = [
-        {"name": q.get("name") or _LABELS.get(c) or c.replace("_", " ").title(),
+        {"code": c, "name": _LABELS.get(c) or q.get("name") or c.replace("_", " ").title(),
+         "description": _description(q),
          "included": bool(_number(q.get("value"))),
          **({"limit": "unlimited" if _number(q.get("value")) == -1 else _number(q.get("value"))}
             if not q.get("is_boolean") else {})}
         for c, q in rows.items()
     ]
     return {"limits": limits, "analytics_level": analytics_level(rows), "features": features}
+
+
+def _description(row: dict | None) -> str:
+    """The quota's own description from Scanova (Quota.description, qcg-backend QCG-21110), passed through; "" when
+    the plan doesn't carry the quota or it has none."""
+    return str((row or {}).get("description") or "").strip()
+
+
+def described(code: str, row: dict | None, entry: dict) -> dict:
+    """A limit with its machine key (`code`, never to be shown), what it unlocks and what to suggest without it."""
+    status = entry.get("status")
+    if status in ("not_on_plan", "used_up"):
+        suggestion = _WHEN_MISSING.get(code) or (_NOT_ON_PLAN if status == "not_on_plan" else _USED_UP)
+    else:
+        suggestion = _WHEN_MISSING.get(code) or _NOT_ON_PLAN
+    # On/off features have no numbers: limit, used and remaining are null for them, so every entry has one shape.
+    return {"code": code, "limit": None, "used": None, "remaining": None, **entry,
+            "description": _description(row), "when_missing": suggestion}
 
 
 def get_current_plan(api_key: str = None) -> dict:
@@ -235,6 +288,7 @@ def get_current_plan(api_key: str = None) -> dict:
         "plan": {**{k: v for k, v in plan.items() if k != "quotas"}, "features": summary["features"]},
         "limits": summary["limits"],
         "analytics_level": summary["analytics_level"],
+        "sso": SSO_FEATURE,
         "limits_note": LIMITS_NOTE,
     }
     if any(c in QR_LIMIT_QUOTAS for c in _first_rows(plan)):

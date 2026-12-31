@@ -556,7 +556,9 @@ def list_mcp_tools():
                 "unlimited, included), plus analytics_level and the plan's features by name. qr_code_limits sums up "
                 "the QR code caps: total (all codes together), dynamic and static, each with limit, unlimited, used and "
                 "remaining. Check a \"limit reached\" message (even one the user pastes) against them before explaining "
-                "it. \"Not on this plan\" means an upgrade, never \"used up\"."
+                "it. \"Not on this plan\" means an upgrade, never \"used up\". Each limit also has description (what it "
+                "unlocks) and when_missing (what to suggest); sso says how single sign-on is obtained. Never answer a "
+                "plan or feature question without calling this first."
             ),
             READ_ONLY_TOOL_ANNOTATIONS_JSON,
             GET_CURRENT_PLAN_SCHEMA,
